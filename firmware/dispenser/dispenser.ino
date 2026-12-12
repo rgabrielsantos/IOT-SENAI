@@ -296,7 +296,10 @@ void verificarWifi() {
     ultimoWifi = millis();
     if (estado == WL_CONNECTED) Serial.printf("[OK] Wi-Fi conectado em \"%s\". IP da placa: %s\n",
                                               WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
-    else if (!buscandoRede) Serial.printf("[ERRO] Wi-Fi: %s\n", erroWifi(estado));
+    // Logo apos o WiFi.begin() o estado fica "desconectado" por alguns segundos enquanto
+    // negocia com o roteador: isso e normal, nao e erro. So avisa os estados de falha.
+    else if (!buscandoRede && estado != WL_DISCONNECTED && estado != WL_IDLE_STATUS)
+      Serial.printf("[ERRO] Wi-Fi: %s\n", erroWifi(estado));
   }
   if (estado == WL_CONNECTED) return;
   if (buscandoRede) { terminarBusca(); return; }
