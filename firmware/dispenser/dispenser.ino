@@ -575,16 +575,29 @@ void tirarDaLista(int i) {
   config.totalRedes--;
 }
 
-// Adiciona (ou atualiza a senha de) uma rede. A lista fica da mais antiga para a mais
-// recente: com a lista cheia, a mais antiga sai. O portal da ETAPA 3 vai chamar esta funcao.
-bool adicionarRede(const char* ssid, const char* senha) {
+// As regras ficam separadas para o Monitor Serial e o portal usarem as MESMAS.
+// Devolvem nullptr se estiver tudo certo, ou a mensagem de erro para o usuario.
+const char* validarRede(const char* ssid, const char* senha) {
   size_t tamNome = strlen(ssid), tamSenha = strlen(senha);
-  if (tamNome < 1 || tamNome > 32) { Serial.println("[ERRO] nome da rede precisa ter de 1 a 32 caracteres"); return false; }
+  if (tamNome < 1 || tamNome > 32) return "O nome da rede precisa ter de 1 a 32 caracteres.";
   // Regra do WPA2: 8 a 63 caracteres (ou 64 em hexadecimal). Vazia = rede aberta.
-  if (tamSenha != 0 && (tamSenha < 8 || tamSenha > 64)) {
-    Serial.println("[ERRO] senha do Wi-Fi tem de 8 a 64 caracteres (ou vazia, para rede aberta)");
-    return false;
-  }
+  if (tamSenha != 0 && (tamSenha < 8 || tamSenha > 64))
+    return "A senha do Wi-Fi precisa ter de 8 a 64 caracteres (ou ficar vazia, se a rede for aberta).";
+  return nullptr;
+}
+
+const char* validarBroker(const char* host, int porta) {
+  size_t tamHost = strlen(host);
+  if (tamHost < 1 || tamHost > 64) return "O endereço do servidor precisa ter de 1 a 64 caracteres.";
+  if (porta < 1 || porta > 65535) return "A porta precisa ser um número de 1 a 65535.";
+  return nullptr;
+}
+
+// Adiciona (ou atualiza a senha de) uma rede. A lista fica da mais antiga para a mais
+// recente: com a lista cheia, a mais antiga sai. O portal tambem chama esta funcao.
+bool adicionarRede(const char* ssid, const char* senha) {
+  const char* erro = validarRede(ssid, senha);
+  if (erro) { Serial.printf("[ERRO] %s\n", erro); return false; }
   int existente = acharRede(ssid);
   if (existente >= 0) tirarDaLista(existente);  // volta no fim da lista, como a mais recente
   else if (config.totalRedes == MAX_REDES) {
@@ -610,8 +623,8 @@ bool esquecerRede(const char* ssid) {
 }
 
 bool definirBroker(const char* host, int porta, const char* usuario, const char* senha) {
-  if (strlen(host) < 1 || strlen(host) > 64) { Serial.println("[ERRO] endereco do broker invalido"); return false; }
-  if (porta < 1 || porta > 65535) { Serial.println("[ERRO] porta precisa ser de 1 a 65535"); return false; }
+  const char* erro = validarBroker(host, porta);
+  if (erro) { Serial.printf("[ERRO] %s\n", erro); return false; }
   strlcpy(config.brokerHost, host, sizeof config.brokerHost);
   config.brokerPorta = porta;
   strlcpy(config.brokerUsuario, usuario, sizeof config.brokerUsuario);
