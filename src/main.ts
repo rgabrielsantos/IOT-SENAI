@@ -1,0 +1,226 @@
+import './estilo.css';
+import { criarCentral } from './central';
+import { conexaoLocal, conexaoMqtt, type Conexao } from './conexao';
+import type { Pedido } from './contrato';
+import { icones } from './icones';
+import * as r from './regras';
+import { desenhar, type Tela } from './telas';
+import { transporteSimulado, type Simulado } from './transporte';
+import type { Estado } from './tipos';
+
+const url = import.meta.env.VITE_MQTT_URL as string | undefined;
+const deviceId = (import.meta.env.VITE_DEVICE_ID as string | undefined) ?? 'disp01';
+
+// No modo demonstração a central roda aqui mesmo, com relógio falso que pode ser adiantado.
+let relogio = new Date('2026-12-01T12:05:00').getTime();
+const agora = () => (url ? Date.now() : relogio);
+
+function exemplo(): Estado {
+  const as = (hora: string, dia = '2026-12-01') => new Date(`${dia}T${hora}:00`).getTime();
+  const e = r.estadoInicial(as('12:05'));
+  e.divisorias[2]!.dias = [2, 4, 6]; // Vitamina D só às terças, quintas e sábados
+  // Três dias anteriores para o painel da semana: tudo tomado, menos duas doses perdidas.
+  const perdidas = ['2026-11-30:4', '2026-11-29:2'];
+  for (const dia of ['2026-11-30', '2026-11-29', '2026-11-28']) {
+    for (const d of [...e.divisorias].reverse().filter((x) => r.tomaNoDia(x, dia))) { // histórico: do mais novo ao mais velho
+      const perdida = perdidas.includes(`${dia}:${d.numero}`);
+      const em = as(d.horario, dia) + (perdida ? 31 : 2) * 60_000;
+      e.historico.push({
+        tipo: perdida ? 'perdida' : 'tomada',
+        titulo: `${perdida ? 'Dose perdida' : 'Dose tomada'}: ${d.remedio} ${d.dosagem}`,
+        detalhe: `Divisória ${d.numero}${perdida ? ` · horário ${d.horario}` : ' · tampa aberta'}`,
+        em, avisados: r.destinatarios(e, perdida ? 'perdida' : 'tomada'),
+        dia, dose: { divisoria: d.numero, remedio: d.remedio, dosagem: d.dosagem, horario: d.horario },
+      });
+    }
+  }
+  // Quantidades antes das três primeiras doses do dia.
+  [13, 10, 3].forEach((q, i) => (e.divisorias[i]!.quantidade = q));
+  for (const [n, h] of [[1, '07:01'], [2, '08:02'], [3, '12:04']] as const) {
+    const base = { divisoria: n, doseId: r.doseId(e, n) };
+    r.aplicarEvento(e, { tipo: 'aberta', ...base }, as(h));
+  }
+  e.saida = []; // histórico de exemplo não gera WhatsApp
+  return e;
+}
+
+let simulado: Simulado | null = null;
+let tiqueLocal: (() => void) | null = null;
+let conexao: Conexao;
+if (url) {
+  conexao = conexaoMqtt(url, deviceId);
+} else {
+  const sim = transporteSimulado();
+  simulado = sim;
+  conexao = conexaoLocal((publicar) => {
+    const c = criarCentral({ estado: exemplo(), dispositivo: sim, agora, publicar });
+    tiqueLocal = c.tique;
+    return c;
+  });
+}
+
+let estado: Estado | null = null; // sempre a última cópia publicada pela central
+let centralOnline = false;
+let tela: Tela = 'inicio';
+let confirmando: number | null = null;
+let adicionando = false;
+let editando: number | null = null;
+let diaSelecionado: string | null = null; // painel da semana; null = hoje
+
+const app = document.querySelector<HTMLElement>('#app')!;
+const nav = document.querySelector<HTMLElement>('#nav')!;
+const demo = document.querySelector<HTMLElement>('#demo')!;
+const faixa = document.querySelector<HTMLElement>('#faixa')!;
+
+function pintar() {
+  faixa.hidden = centralOnline;
+  faixa.textContent = estado
+    ? 'Central desligada: os dados abaixo podem estar desatualizados. Rode npm run central.'
+    : 'Conectando à central...';
+  app.innerHTML = estado
+    ? desenhar(tela, estado, agora(), { confirmando, adicionando, editando, demo: !url, diaSelecionado })
+    : '<div class="cartao cinza">Aguardando os dados da central (npm run central).</div>';
+  nav.innerHTML = ([['inicio', 'Início'], ['divisorias', 'Divisórias'], ['avisos', 'Avisos'], ['historico', 'Histórico']] as const)
+    .map(([id, nome]) => `<button data-tela="${id}" class="${tela === id ? 'ativo' : ''}">${icones[id]}${nome}</button>`).join('');
+  const horaDemo = demo.querySelector('span');
+  if (horaDemo) horaDemo.textContent = `DEMO ${new Date(agora()).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+/** Redesenha, menos enquanto a pessoa digita em um formulário. */
+function atualizar() {
+  const digitando = (tela === 'avisos' && adicionando) || (tela === 'divisorias' && editando !== null);
+  if (!digitando) pintar();
+}
+
+let avisoTempo: ReturnType<typeof setTimeout> | undefined;
+function mostrarErro(texto: string) {
+  let caixa = document.querySelector<HTMLElement>('#toast');
+  if (!caixa) {
+    caixa = document.createElement('div');
+    caixa.id = 'toast';
+    caixa.setAttribute('role', 'alert');
+    document.body.append(caixa);
+  }
+  caixa.textContent = texto;
+  caixa.hidden = false;
+  clearTimeout(avisoTempo);
+  avisoTempo = setTimeout(() => { caixa.hidden = true; }, 5000);
+}
+
+/** Pede à central; se ela recusar, mostra o motivo e redesenha (desfaz o clique na tela). */
+async function pedir(p: Pedido): Promise<boolean> {
+  const erro = await conexao.pedir(p);
+  if (erro) { mostrarErro(erro); pintar(); }
+  return !erro;
+}
+
+nav.addEventListener('click', (ev) => {
+  const alvo = (ev.target as HTMLElement).closest<HTMLElement>('[data-tela]');
+  if (!alvo) return;
+  tela = alvo.dataset.tela as Tela;
+  confirmando = null;
+  adicionando = false;
+  editando = null;
+  pintar();
+});
+
+app.addEventListener('click', (ev) => {
+  const alvo = ev.target as HTMLElement;
+  if (alvo.closest('[data-adicionar]')) { adicionando = true; pintar(); return; }
+  const editar = alvo.closest<HTMLElement>('[data-editar]');
+  if (editar) { editando = Number(editar.dataset.editar); pintar(); return; }
+  if (alvo.closest('[data-cancelar]')) { editando = null; pintar(); return; }
+  const dia = alvo.closest<HTMLElement>('[data-dia]');
+  if (dia) {
+    diaSelecionado = dia.dataset.dia ?? null;
+    pintar();
+    app.querySelector<HTMLElement>(`[data-dia="${diaSelecionado}"]`)?.focus(); // teclado continua no mesmo dia
+    return;
+  }
+  const botao = alvo.closest<HTMLElement>('[data-alertar]');
+  if (!botao || !estado) return;
+  const numero = Number(botao.dataset.alertar);
+  const d = estado.divisorias.find((x) => x.numero === numero);
+  if (!d || r.bloqueioDeAlerta(estado, numero)) return;
+  if (r.ehAntecipada(estado, d, agora()) && confirmando !== numero) { confirmando = numero; pintar(); return; }
+  confirmando = null;
+  void pedir({ tipo: 'lembrar', divisoria: numero });
+  pintar();
+});
+
+app.addEventListener('change', (ev) => {
+  const alvo = ev.target as HTMLInputElement;
+  if (alvo.closest('form')) return; // campos de formulário só valem ao salvar
+  const valor = alvo.checked;
+  if (alvo.dataset.pessoa) void pedir({ tipo: 'ativar_pessoa', pessoa: alvo.dataset.pessoa, valor });
+  if (alvo.dataset.privado) void pedir({ tipo: 'privacidade', pessoa: alvo.dataset.privado, valor });
+  if (alvo.dataset.regra) {
+    const [evento, quem] = alvo.dataset.regra.split(':') as [keyof Estado['regras'], 'proprietario' | 'parentes'];
+    void pedir({ tipo: 'regra', evento, quem, valor });
+  }
+});
+
+app.addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  if (!estado) return;
+  const form = ev.target as HTMLFormElement;
+  const f = new FormData(form);
+  const campo = (n: string) => String(f.get(n) ?? '').trim();
+  const salvar = form.querySelector<HTMLButtonElement>('button.principal')!;
+  const ocupado = (sim: boolean) => { salvar.disabled = sim; };
+
+  if (form.id === 'cadastro') {
+    const dados = {
+      numero: Number(campo('numero')), remedio: campo('remedio'), dosagem: campo('dosagem'), horario: campo('horario'),
+      quantidade: Number(campo('quantidade')), capacidade: Number(campo('capacidade')),
+      dias: f.getAll('dias').map(Number),
+    };
+    const aviso = form.querySelector<HTMLElement>('#erro-cadastro')!;
+    const mostrar = (erro: string | null) => { aviso.hidden = !erro; aviso.textContent = erro ?? ''; };
+    // Conferido aqui para a resposta ser imediata; a central confere de novo antes de salvar.
+    const local = r.erroDeCadastro(estado, dados);
+    if (local) { mostrar(local); return; }
+    ocupado(true);
+    void conexao.pedir({ tipo: 'cadastrar', dados }).then((erro) => {
+      ocupado(false);
+      mostrar(erro); // mantém o que a pessoa digitou
+      if (!erro) { editando = null; pintar(); }
+    });
+    return;
+  }
+
+  if (!campo('nome')) return;
+  ocupado(true);
+  void conexao.pedir({
+    tipo: 'adicionar_pessoa', nome: campo('nome'), papel: campo('papel'), telefone: campo('telefone'), privado: f.get('privado') === 'on',
+  }).then((erro) => {
+    ocupado(false);
+    if (erro) { mostrarErro(erro); return; }
+    adicionando = false;
+    pintar();
+  });
+});
+
+if (simulado) {
+  const sim = simulado;
+  demo.hidden = false;
+  demo.innerHTML = '<span></span><button data-a="tempo">+30 min</button><button data-a="tampa">Abrir tampa</button><button data-a="wifi">Wi-Fi liga/desliga</button><button data-a="zerar">Reiniciar</button>';
+  demo.addEventListener('click', (ev) => {
+    const acao = (ev.target as HTMLElement).dataset.a;
+    if (acao === 'tempo') { relogio += 30 * 60_000; tiqueLocal?.(); atualizar(); }
+    if (acao === 'tampa') sim.abrirTampa();
+    if (acao === 'wifi') sim.alternarWifi();
+    if (acao === 'zerar') location.reload();
+  });
+}
+
+conexao.conectar({
+  estado: (e) => { estado = e; atualizar(); },
+  central: (online) => { centralOnline = online; atualizar(); },
+});
+// A central publica o que muda; o relógio da tela (próxima dose, demo) anda por aqui.
+setInterval(() => {
+  if (!url) { relogio += 15_000; tiqueLocal?.(); }
+  atualizar();
+}, 15_000);
+pintar();

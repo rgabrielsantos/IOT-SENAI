@@ -1,0 +1,226 @@
+import { agendaDe, type DiaAgenda, type Situacao } from './agenda';
+import { icones } from './icones';
+import { TOTAL_DIVISORIAS } from './contrato';
+import { bloqueioDeAlerta, descreverDias, ehAntecipada, ESTOQUE_BAIXO, horarioDaDose, TODOS_OS_DIAS, TOLERANCIA_MIN, tomaNoDia } from './regras';
+import type { Estado, EventoAviso, Registro, StatusDose } from './tipos';
+
+export type Tela = 'inicio' | 'divisorias' | 'avisos' | 'historico';
+
+export interface Interface {
+  confirmando: number | null;
+  adicionando: boolean;
+  editando: number | null; // divisória com o formulário de cadastro aberto
+  demo: boolean;
+  diaSelecionado: string | null; // dia aberto no painel da semana (null = hoje)
+}
+
+// Tudo que vem do usuário passa por aqui antes de virar HTML.
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const hhmm = (ms: number) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+const SELOS: Record<StatusDose, [string, string]> = {
+  pendente: ['Pendente', 'info'], alertando: ['Alarme', 'alerta'], tomada: ['Tomada', 'ok'], perdida: ['Perdida', 'erro'],
+};
+
+const SITUACOES: Record<Situacao, [string, string]> = { ...SELOS, prevista: ['Prevista', 'neutro'] };
+
+const dataLonga = (dia: string) => {
+  const t = new Date(`${dia}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+  return t[0]!.toUpperCase() + t.slice(1);
+};
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+
+/** Indicadores do dia escolhido: o primeiro é sempre quantos remédios há para tomar. */
+function indicadores(d: DiaAgenda): [string, string][] {
+  const conta = (s: Situacao) => d.doses.filter((x) => x.situacao === s).length;
+  const total: [string, string] = [String(d.doses.length), d.doses.length === 1 ? 'remédio' : 'remédios'];
+  if (!d.passado && !d.hoje) return [total, [String(d.doses.length), d.doses.length === 1 ? 'comprimido' : 'comprimidos'], [d.doses[0]?.horario ?? '—', 'primeiro horário']];
+  if (d.hoje) return [total, [String(conta('tomada')), 'tomados'], [String(conta('pendente') + conta('alertando')), 'faltam']];
+  return [total, [String(conta('tomada')), 'tomados'], [String(conta('perdida')), 'perdidos']];
+}
+
+/** Painel da semana: 3 dias antes, hoje e 3 dias depois. Tocar num dia mostra as doses dele. */
+function semana(e: Estado, selecionado: string | null): string {
+  const dias = agendaDe(e);
+  const atual = dias.find((d) => d.dia === selecionado) ?? dias.find((d) => d.hoje)!;
+  const hoje = dias.find((d) => d.hoje)!;
+  const tomadasHoje = hoje.doses.filter((x) => x.situacao === 'tomada').length;
+
+  const faixa = dias.map((d) => {
+    const data = new Date(`${d.dia}T12:00:00`);
+    const sem = data.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+    const tomadas = d.doses.filter((x) => x.situacao === 'tomada').length;
+    // A contagem em texto carrega a informação; os pontos só reforçam (cor nunca sozinha).
+    const contagem = d.passado ? (d.doses.length ? `${tomadas}/${d.doses.length}` : '—') : d.hoje ? `${tomadas}/${d.doses.length}` : String(d.doses.length);
+    const rotulo = `${dataLonga(d.dia)}${d.hoje ? ', hoje' : ''}: ${d.passado
+      ? (d.doses.length ? `${tomadas} de ${d.doses.length} doses tomadas` : 'sem registros')
+      : d.hoje ? `${tomadas} de ${plural(d.doses.length, 'remédio', 'remédios')} tomados` : plural(d.doses.length, 'remédio', 'remédios')}`;
+    return `<button class="dia${d.hoje ? ' hoje' : ''}${d === atual ? ' sel' : ''}${d.passado ? ' passado' : ''}" data-dia="${d.dia}"
+        aria-pressed="${d === atual}" aria-label="${esc(rotulo)}">
+      <small>${d.hoje ? 'hoje' : esc(sem)}</small><b>${data.getDate()}</b>
+      <span class="pontos" aria-hidden="true">${d.doses.map((x) => `<i class="${x.situacao}"></i>`).join('')}</span>
+      <small class="conta">${contagem}</small></button>`;
+  }).join('');
+
+  const kpis = indicadores(atual).map(([valor, nome], i) =>
+    `<div class="kpi${i === 0 ? ' principal-kpi' : ''}"><b>${esc(valor)}</b><small>${nome}</small></div>`).join('');
+
+  const lista = atual.doses.length
+    ? atual.doses.map((x) => {
+        const [texto, cor] = SITUACOES[x.situacao];
+        return `<li class="dose"><span class="hora-pill">${esc(x.horario)}</span>
+          <span class="meio"><b>${esc(x.remedio)}</b><small>${esc(x.dosagem)} · Divisória ${x.divisoria} · 1 comprimido</small></span>
+          <span class="selo ${cor}">${texto}</span></li>`;
+      }).join('')
+    : `<li class="vazio">${atual.passado ? 'Nenhum registro neste dia.' : e.divisorias.length ? 'Nenhum remédio neste dia.' : 'Nenhum remédio cadastrado.'}</li>`;
+
+  return `<div class="cartao painel">
+    <div class="topo"><b>Sua semana</b><small>Hoje: ${tomadasHoje} de ${hoje.doses.length} doses</small></div>
+    <div class="semana" role="group" aria-label="Dias da semana">${faixa}</div>
+    <div class="detalhe-dia" aria-live="polite">
+      <h2>${dataLonga(atual.dia)}${atual.hoje ? ' · hoje' : ''}</h2>
+      <div class="kpis">${kpis}</div>
+      <ul class="doses">${lista}</ul>
+    </div></div>`;
+}
+
+function inicio(e: Estado, agora: number, confirmando: number | null, diaSelecionado: string | null): string {
+  const dono = e.pessoas.find((p) => p.proprietario)!;
+  const d = e.dispositivo;
+  const ordenadas = [...e.divisorias].sort((a, b) => a.horario.localeCompare(b.horario));
+  const prox = ordenadas.filter((x) => tomaNoDia(x, e.dia)).find((x) => e.doses[x.numero] === 'alertando'
+    || (e.doses[x.numero] === 'pendente' && agora <= horarioDaDose(e.dia, x.horario) + TOLERANCIA_MIN * 60_000));
+  const data = new Date(agora).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+  let cartao = '<div class="cartao proxima"><small>NENHUMA DOSE PENDENTE HOJE</small></div>';
+  if (prox) {
+    const bloqueio = bloqueioDeAlerta(e, prox.numero);
+    const rotulo = e.doses[prox.numero] === 'alertando' ? 'Alarme tocando: abra a tampa'
+      : bloqueio === 'offline' ? 'Caixa offline'
+      : bloqueio === 'sem_estoque' ? 'Sem estoque'
+      : confirmando === prox.numero ? 'Confirmar lembrete antecipado'
+      : 'Lembrar agora';
+    cartao = `<div class="cartao proxima"><small>PRÓXIMA DOSE</small>
+      <div class="linha"><span class="hora">${esc(prox.horario)}</span>
+        <span><b>${esc(prox.remedio)} ${esc(prox.dosagem)}</b><br><small>Divisória ${prox.numero} · 1 comprimido</small></span></div>
+      <button data-alertar="${prox.numero}" ${bloqueio ? 'disabled' : ''}>${rotulo}</button>
+      ${confirmando === prox.numero && ehAntecipada(e, prox, agora) ? '<p><small>Ainda não está no horário. Toque de novo para confirmar.</small></p>' : ''}
+    </div>`;
+  }
+
+  return `<div class="topo"><div><small>${data.toUpperCase()}</small><h1>Olá, ${esc(dono.nome)}</h1></div><span class="avatar">${esc(dono.nome[0] ?? '')}</span></div>
+    <div class="cartao"><div class="direita"><span class="selo ${d.online ? 'ok' : 'erro'}">● ${d.online ? 'Online' : 'Offline'}</span></div>
+      <div class="tres">
+        <div>${icones.bateria}<b>USB</b><small>Energia</small></div>
+        <div>${icones.wifi}<b>${!d.online ? '—' : d.rssi > -60 ? 'Forte' : d.rssi > -75 ? 'Médio' : 'Fraco'}</b><small>Wi-Fi</small></div>
+        <div>${icones.tampa}<b>${!d.online ? '—' : d.tampaAberta ? 'Aberta' : 'Fechada'}</b><small>Tampa</small></div>
+      </div></div>
+    ${cartao}
+    ${semana(e, diaSelecionado)}`;
+}
+
+// Semana começando na segunda, como no calendário escolar e de trabalho.
+const DIAS_FORM: [number, string, string][] = [
+  [1, 'S', 'Segunda'], [2, 'T', 'Terça'], [3, 'Q', 'Quarta'], [4, 'Q', 'Quinta'], [5, 'S', 'Sexta'], [6, 'S', 'Sábado'], [0, 'D', 'Domingo'],
+];
+
+function formulario(e: Estado, numero: number): string {
+  const d = e.divisorias.find((x) => x.numero === numero);
+  const v = (s: string | number | undefined) => esc(String(s ?? ''));
+  return `<h1>Divisória ${numero}</h1>
+    <div class="cartao"><form id="cadastro">
+      <input type="hidden" name="numero" value="${numero}">
+      <p class="aviso"><span class="num">${numero}</span><span>Coloque os comprimidos na <b>divisória ${numero}</b> da caixa.
+        ${d ? `<br><small>Hoje: ${v(d.remedio)} ${v(d.dosagem)}. Salvar substitui o cadastro.</small>` : ''}</span></p>
+      <label>Remédio<input name="remedio" value="${v(d?.remedio)}" maxlength="40" required></label>
+      <label>Dosagem<input name="dosagem" value="${v(d?.dosagem)}" placeholder="ex.: 50 mg" maxlength="20" required></label>
+      <label>Horário<input name="horario" type="time" value="${v(d?.horario)}" required></label>
+      <fieldset class="dias-semana"><legend>Dias da semana</legend>
+        ${DIAS_FORM.map(([n, sigla, nome]) => `<label title="${nome}"><input type="checkbox" name="dias" value="${n}" aria-label="${nome}"
+          ${(d?.dias ?? TODOS_OS_DIAS).includes(n) ? 'checked' : ''}><span aria-hidden="true">${sigla}</span></label>`).join('')}
+      </fieldset>
+      <div class="dois">
+        <label>Comprimidos<input name="quantidade" type="number" min="0" step="1" value="${v(d?.quantidade ?? 14)}" required></label>
+        <label>Capacidade<input name="capacidade" type="number" min="1" step="1" value="${v(d?.capacidade ?? 14)}" required></label>
+      </div>
+      <p id="erro-cadastro" class="selo erro" role="alert" hidden></p>
+      <button class="principal">Salvar na divisória ${numero}</button>
+      <button type="button" data-cancelar>Cancelar</button>
+    </form></div>`;
+}
+
+function divisorias(e: Estado, editando: number | null): string {
+  if (editando !== null) return formulario(e, editando);
+  const vagas = Array.from({ length: TOTAL_DIVISORIAS }, (_, i) => i + 1);
+  return `<h1>Divisórias</h1><div class="grade">${vagas.map((numero) => {
+    const d = e.divisorias.find((x) => x.numero === numero);
+    if (!d) {
+      return `<div class="cartao vaga"><div class="topo"><span class="num">${numero}</span><span class="selo info">Livre</span></div>
+        <small>Sem remédio cadastrado</small>
+        <button class="principal" data-editar="${numero}">+ Cadastrar</button></div>`;
+    }
+    const baixo = d.quantidade < ESTOQUE_BAIXO;
+    const [texto, cor] = d.quantidade === 0 ? ['Vazia', 'erro'] : baixo ? ['Baixo', 'alerta'] : ['Cheia', 'ok'];
+    return `<div class="cartao"><div class="topo"><span class="num">${d.numero}</span><span class="selo ${cor}">${texto}</span></div>
+      <b>${esc(d.remedio)}</b><small>${esc(d.dosagem)}</small><b>◷ ${esc(d.horario)}</b><small class="dias-txt">${descreverDias(d.dias)}</small>
+      <div class="barra ${baixo ? 'baixa' : ''}"><i style="width:${(d.quantidade / d.capacidade) * 100}%"></i></div>
+      <small>${d.quantidade} de ${d.capacidade} comprimidos</small>
+      <button class="editar" data-editar="${d.numero}" aria-label="Editar divisória ${d.numero}">Editar</button></div>`;
+  }).join('')}</div>`;
+}
+
+const EVENTOS: [EventoAviso, string, string][] = [
+  ['lembrete', 'Hora da dose', 'Quando o alarme da caixa começa'],
+  ['tomada', 'Dose tomada', 'Confirma que o remédio foi retirado'],
+  ['perdida', 'Dose perdida', 'Não retirada em até 30 minutos'],
+  ['offline', 'Dispositivo offline', 'Sem conexão com o Wi-Fi'],
+];
+
+function whatsapp(e: Estado, demo: boolean): string {
+  const [selo, cor, texto] = demo
+    ? ['Demonstração', 'info', 'Nenhuma mensagem é enviada no modo demonstração.']
+    : e.whatsapp === 'conectado' ? ['Conectado', 'ok', 'Os avisos abaixo são enviados por WhatsApp.']
+    : e.whatsapp === 'iniciando' ? ['Conectando', 'info', 'O serviço está abrindo o WhatsApp. Os avisos ficam na fila até lá.']
+    : e.whatsapp === 'aguardando_qr' ? ['Aguardando QR', 'alerta', 'Escaneie o QR code no terminal do serviço (WhatsApp › Aparelhos conectados).']
+    : ['Desligado', 'erro', 'Rode <b>npm run whatsapp</b> no computador para enviar os avisos.'];
+  const fila = !demo && e.saida.length
+    ? `<small>${e.saida.length} ${e.saida.length === 1 ? 'aviso aguardando' : 'avisos aguardando'} envio</small>` : '';
+  return `<div class="cartao"><div class="topo"><b>WhatsApp</b><span class="selo ${cor}">${selo}</span></div>
+    <small>${texto}</small>${fila ? `<br>${fila}` : ''}</div>`;
+}
+
+function avisos(e: Estado, adicionando: boolean, demo: boolean): string {
+  return `<h1>Avisos</h1>${whatsapp(e, demo)}<h2>Acompanhantes</h2><div class="cartao">${e.pessoas.map((p) =>
+      `<div class="item"><span class="avatar">${esc(p.nome[0] ?? '')}</span><span class="meio"><b>${esc(p.nome)}</b><small>${esc(p.papel)} · ${esc(p.telefone)}</small>
+       ${p.proprietario ? '' : `<label class="marcar"><input type="checkbox" data-privado="${esc(p.id)}" ${p.privado ? 'checked' : ''}>Esconder o nome do remédio</label>`}</span>
+       <input type="checkbox" aria-label="Avisar ${esc(p.nome)}" data-pessoa="${esc(p.id)}" ${p.ativo ? 'checked' : ''}></div>`).join('')}</div>
+    <div class="cartao">${adicionando
+      ? `<form id="novo"><input name="nome" placeholder="Nome" required><input name="papel" placeholder="Parentesco" required><input name="telefone" type="tel" placeholder="WhatsApp com DDD, ex.: (71) 99999-0000" required>
+         <label class="marcar"><input type="checkbox" name="privado">Esconder o nome do remédio nas mensagens</label><button class="principal">Salvar</button></form>`
+      : '<button data-adicionar style="width:100%"><b>+ Adicionar acompanhantes</b></button>'}</div>
+    <h2>Quando avisar</h2><div class="cartao"><table><tr><th>Evento</th><th>Proprietário</th><th>Parentes</th></tr>
+    ${EVENTOS.map(([id, nome, desc]) => `<tr><td><b>${nome}</b><br><small>${desc}</small></td>${(['proprietario', 'parentes'] as const).map((q) =>
+      id === 'lembrete' && q === 'parentes' ? '<td><small>—</small></td>'
+        : `<td><input type="checkbox" aria-label="${nome}: ${q}" data-regra="${id}:${q}" ${e.regras[id][q] ? 'checked' : ''}></td>`).join('')}</tr>`).join('')}
+    </table><p><small>"Esconder o nome do remédio": o acompanhante recebe "a dose das 08:00" no lugar do nome. O nome do remédio é dado de saúde.</small></p></div>`;
+}
+
+const ICONES: Record<Registro['tipo'], [string, string]> = {
+  tomada: ['✓', 'ok'], estoque: ['⚠', 'alerta'], perdida: ['!', 'erro'], offline: ['⚠', 'erro'],
+};
+
+function historico(e: Estado): string {
+  if (!e.historico.length) return '<h1>Histórico</h1><div class="cartao cinza">Nenhum registro ainda.</div>';
+  return `<h1>Histórico</h1><div class="cartao">${e.historico.map((r) => {
+    const [icone, cor] = ICONES[r.tipo];
+    return `<div class="item"><span class="avatar ${cor}">${icone}</span><span class="meio"><b>${esc(r.titulo)}</b><small>${esc(r.detalhe)}</small>
+      <small style="color:var(--verde)">Avisou: ${esc(r.avisados.join(', ') || 'ninguém')}</small></span><small>${hhmm(r.em)}</small></div>`;
+  }).join('')}</div>`;
+}
+
+export function desenhar(tela: Tela, e: Estado, agora: number, ui: Interface): string {
+  if (tela === 'inicio') return inicio(e, agora, ui.confirmando, ui.diaSelecionado);
+  if (tela === 'divisorias') return divisorias(e, ui.editando);
+  if (tela === 'avisos') return avisos(e, ui.adicionando, ui.demo);
+  return historico(e);
+}
