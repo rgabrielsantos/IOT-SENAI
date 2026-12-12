@@ -2,6 +2,12 @@
 // Na Arduino IDE, use a MESMA placa selecionada no código anterior (D1 R1). Bibliotecas: PubSubClient e ArduinoJson (v7).
 // O contrato de mensagens é o mesmo de src/contrato.ts.
 // Display: LCD 16x2 I2C (endereco 0x27 ou 0x3F) nos pinos SDA/SCL. Biblioteca: "LiquidCrystal I2C".
+//
+// Roteiro da configuracao pelo usuario final (cada etapa marcada no codigo com "ETAPA n"):
+//   1. Duplo reset entra no modo configuracao ............................ PRONTO
+//   2. Config (varias redes + broker) salva no LittleFS + ESP8266WiFiMulti . a fazer
+//   3. Portal cativo: a placa vira ponto de acesso e serve a pagina ....... a fazer
+//   4. Broker na nuvem (TLS) e ID gerado pelo chip ........................ a fazer
 #include <ESP8266WiFi.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
@@ -62,7 +68,22 @@ struct Config {
   char brokerSenha[65];
 };
 Config config;
-String idDispositivo;  // usado nos topicos MQTT
+
+// ---- Modo de funcionamento ----
+enum Modo { MODO_NORMAL, MODO_CONFIG };
+Modo modo = MODO_NORMAL;
+String idDispositivo;   // usado nos topicos MQTT
+String nomeRedeConfig;  // nome do ponto de acesso no modo config, ex.: "Dispenser-a1b2c3"
+
+// ---- Duplo reset (ETAPA 1) ----
+// A memoria RTC do ESP8266 sobrevive ao botao de reset, mas apaga quando falta energia.
+// No boot gravamos uma "marca" nela e a apagamos depois de JANELA_RESET. Se o botao for
+// apertado de novo dentro da janela, o proximo boot encontra a marca: e o duplo reset.
+// Os primeiros 128 bytes (blocos 0 a 31) da memoria RTC sao do OTA: usamos o bloco 32.
+const uint32_t RTC_BLOCO = 32;
+const uint32_t MARCA_RESET = 0xD15FE4A1;  // numero "magico": lixo na memoria nunca bate com ele
+const unsigned long JANELA_RESET = 3000;
+bool janelaReset = false;  // true enquanto um 2o reset ainda levaria ao modo config
 
 WiFiClient rede;
 PubSubClient mqtt(rede);
@@ -206,7 +227,7 @@ void aoReceber(char*, byte* dados, unsigned int tamanho) {
   enviarEvento("alertando", alarmeDivisoria, alarmeId);
 }
 
-/// ETAPA 2: trocar por ESP8266WiFiMulti, cadastrando todas as config.redes
+// ETAPA 2: trocar por ESP8266WiFiMulti, cadastrando todas as config.redes
 // (ele testa as que estao ao alcance e fica com a de sinal mais forte).
 void iniciarWifi() {
   WiFi.begin(config.redes[0].ssid, config.redes[0].senha);
@@ -301,7 +322,13 @@ void atualizarTela() {
   if (!lcdOk) return;
   if (mensagemAtiva && millis() - mensagemDesde >= TEMPO_MENSAGEM) mensagemAtiva = false;
   char l0[24], l1[24];
-  if (!alarmeId.isEmpty()) {
+  if (modo == MODO_CONFIG) {
+    strcpy(l0, "Modo config");
+    snprintf(l1, sizeof l1, "%s", nomeRedeConfig.c_str());  // rede que o usuario procura no celular
+  } else if (janelaReset) {
+    strcpy(l0, "Caixa Remedios");
+    strcpy(l1, "Reset 2x: config");
+  } else if (!alarmeId.isEmpty()) {
     strcpy(l0, "HORA DO REMEDIO");
     snprintf(l1, sizeof l1, "Divisoria %d", alarmeDivisoria);
   } else if (mensagemAtiva) {
@@ -362,7 +389,36 @@ void lerTampa() {
   }
 }
 
-// ---- Configuracao ----
+// ---- Duplo reset (ETAPA 1) ----
+void gravarMarcaReset(uint32_t valor) {
+  ESP.rtcUserMemoryWrite(RTC_BLOCO, &valor, sizeof valor);
+}
+
+// Chamada uma vez no setup. Devolve true se este boot e o 2o reset dentro da janela.
+bool detectarDuploReset() {
+  uint32_t marca = 0;
+  ESP.rtcUserMemoryRead(RTC_BLOCO, &marca, sizeof marca);
+  // So conta o botao de reset: se a placa reiniciou por travamento (watchdog, excecao),
+  // dois travamentos seguidos nao podem jogar o usuario no modo config.
+  bool foiBotao = ESP.getResetInfoPtr()->reason == REASON_EXT_SYS_RST;
+  if (foiBotao && marca == MARCA_RESET) {
+    gravarMarcaReset(0);  // consumida: o proximo reset volta ao modo normal
+    return true;
+  }
+  gravarMarcaReset(MARCA_RESET);
+  janelaReset = true;
+  return false;
+}
+
+// Chamada no loop: passada a janela, apaga a marca (um reset depois disso e um reset comum).
+void fecharJanelaReset() {
+  if (!janelaReset || millis() < JANELA_RESET) return;
+  janelaReset = false;
+  gravarMarcaReset(0);
+  Serial.println("[OK] janela do duplo reset fechada");
+}
+
+/// ---- Configuracao ----
 // ETAPA 2: ler /config.json do LittleFS; se nao existir, voltar com totalRedes = 0.
 // Hoje: copia os valores de segredos.h para o struct.
 void carregarConfig() {
@@ -381,38 +437,36 @@ void carregarConfig() {
 
 // O numero do chip e diferente em cada ESP8266: serve de "numero de serie".
 void iniciarIdentidade() {
-  idDispositivo = ID_FIXO;  // ETAPA 4: idDispositivo = "disp-" + String(ESP.getChipId(), HEX);
+  String sufixo = String(ESP.getChipId(), HEX);
+  nomeRedeConfig = "Dispenser-" + sufixo;
+  idDispositivo = ID_FIXO;  // ETAPA 4: idDispositivo = "disp-" + sufixo;
 }
 
-void setup() {
-  Serial.begin(115200);
-  delay(200);
-  Serial.println();
-  Serial.println("=== Caixa de remedios v2 ===");
-  Serial.printf("Motivo do ultimo reinicio: %s\n", ESP.getResetReason().c_str());
-  pinMode(PIN_SENSOR, INPUT);
-  pinMode(PIN_LED, OUTPUT);
-  pinMode(PIN_BUZZER, OUTPUT);
-  digitalWrite(PIN_LED, LOW);
-  noTone(PIN_BUZZER);
-  Wire.begin(PIN_SDA, PIN_SCL);
-  iniciarLcd();
+// ---- Modo configuracao ----
+void iniciarModoConfig() {
+  modo = MODO_CONFIG;
+  WiFi.mode(WIFI_OFF);  // ETAPA 3: WiFi.softAP(nomeRedeConfig) + DNSServer + servidor web
+  Serial.printf("[CONFIG] modo configuracao. Rede de configuracao: %s\n", nomeRedeConfig.c_str());
+  Serial.println("[CONFIG] portal ainda nao implementado (ETAPA 3). Aperte reset 1x para sair.");
+}
 
-  // Sem isto o ESP8266 grava a ultima rede na flash por conta propria e reconecta
-  // nela sozinho no boot, passando por cima da nossa lista de redes.
-  WiFi.persistent(false);
-  carregarConfig();
-  iniciarIdentidade();
+void loopConfig() {
+  // ETAPA 3: dns.processNextRequest(); servidor.handleClient();
+  verificarLcd();
+  atualizarTela();
+}
 
+// ---- Modo normal ----
+void iniciarModoNormal() {
+  modo = MODO_NORMAL;
   String base = String("dispenser/") + idDispositivo + "/";
   tOnline = base + "online";
   tStatus = base + "status";
   tEvento = base + "evento";
   tComando = base + "comando";
 
-  tampaAberta = leituraAnterior = digitalRead(PIN_SENSOR) == HIGH;
-  abertaDesde = millis();
   WiFi.mode(WIFI_STA);
+  // ETAPA 3: sem rede salva (ou nenhuma conecta em ~30 s), entrar no modo config sozinho.
   if (redeConfigurada) iniciarWifi();
   else Serial.println("[AVISO] Wi-Fi nao preenchido em segredos.h: funcionando so com a tampa");
   rede.setTimeout(1000);  // broker fora do ar não pode travar a caixa
@@ -421,7 +475,36 @@ void setup() {
   mqtt.setCallback(aoReceber);
 }
 
-void loop() {
+void setup() {
+  Serial.begin(115200);
+  delay(200);
+  Serial.println();
+  Serial.println("=== Caixa de remedios v3 ===");
+  Serial.printf("Motivo do ultimo reinicio: %s\n", ESP.getResetReason().c_str());
+  bool duploReset = detectarDuploReset();  // o quanto antes: a janela conta a partir do boot
+
+  pinMode(PIN_SENSOR, INPUT);
+  pinMode(PIN_LED, OUTPUT);
+  pinMode(PIN_BUZZER, OUTPUT);
+  digitalWrite(PIN_LED, LOW);
+  noTone(PIN_BUZZER);
+  Wire.begin(PIN_SDA, PIN_SCL);
+  iniciarLcd();
+
+  tampaAberta = leituraAnterior = digitalRead(PIN_SENSOR) == HIGH;
+  abertaDesde = millis();
+
+  // Sem isto o ESP8266 grava a ultima rede na flash por conta propria e reconecta
+  // nela sozinho no boot, passando por cima da nossa lista de redes.
+  WiFi.persistent(false);
+  carregarConfig();
+  iniciarIdentidade();
+
+  if (duploReset) iniciarModoConfig();
+  else iniciarModoNormal();
+}
+
+void loopNormal() {
   verificarWifi();
   if (!mqtt.connected()) {
     if (mqttEstava) {
@@ -446,4 +529,10 @@ void loop() {
   atualizarLed();
   verificarLcd();
   atualizarTela();
+}
+
+void loop() {
+  fecharJanelaReset();
+  if (modo == MODO_CONFIG) loopConfig();
+  else loopNormal();
 }
