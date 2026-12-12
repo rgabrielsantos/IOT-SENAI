@@ -8,6 +8,8 @@
 //   2. Config (varias redes + broker) salva no LittleFS ................... PRONTO
 //   3. Portal cativo: a placa vira ponto de acesso e serve a pagina ....... a fazer
 //   4. Broker na nuvem (TLS) e ID gerado pelo chip ........................ a fazer
+//
+// Comandos pelo Monitor Serial (115200, final de linha "Nova linha"); digite "ajuda".
 #include <ESP8266WiFi.h>
 #include <LittleFS.h>  // ja vem com a placa ESP8266: nao precisa instalar
 #include <PubSubClient.h>
@@ -79,6 +81,10 @@ bool configDoArquivo = false;  // a config atual veio do /config.json (e nao do 
 const unsigned long ESPERA_WIFI = 30000;  // sem conexao por este tempo: procura de novo
 bool buscandoRede = false;  // um scan esta em andamento
 bool buscarAgora = true;    // procurar ja, sem esperar ESPERA_WIFI (boot ou rede nova)
+
+// ---- Comandos pelo Monitor Serial ----
+char linhaSerial[160];
+size_t tamanhoLinha = 0;
 
 // ---- Modo de funcionamento ----
 enum Modo { MODO_NORMAL, MODO_CONFIG };
@@ -616,6 +622,62 @@ void listarConfig() {
                 config.brokerUsuario[0] ? config.brokerUsuario : "(sem login)");
 }
 
+// ---- Comandos pelo Monitor Serial ----
+// Servem para testar a ETAPA 2 agora; depois, para consertar a placa sem regravar o codigo.
+// Os campos sao separados por ";" porque nome de rede pode ter espaco.
+void ajudaSerial() {
+  Serial.println("Comandos:");
+  Serial.println("  listar                          mostra redes e broker");
+  Serial.println("  rede;NOME;SENHA                 adiciona ou atualiza uma rede (SENHA vazia = aberta)");
+  Serial.println("  esquecer;NOME                   apaga uma rede");
+  Serial.println("  broker;HOST;PORTA[;USUARIO;SENHA]");
+  Serial.println("  fabrica                         apaga /config.json e volta ao segredos.h");
+  Serial.println("  reiniciar");
+}
+
+// Quebra "a;b;c" em partes, trocando cada ";" por fim de texto. Campo vazio continua contando.
+int dividir(char* texto, char* partes[], int maximo) {
+  int n = 0;
+  partes[n++] = texto;
+  for (char* p = texto; *p && n < maximo; p++)
+    if (*p == ';') { *p = '\0'; partes[n++] = p + 1; }
+  return n;
+}
+
+void executarComando(char* linha) {
+  char* p[5];
+  int n = dividir(linha, p, 5);
+  if (strcmp(p[0], "ajuda") == 0) ajudaSerial();
+  else if (strcmp(p[0], "listar") == 0) listarConfig();
+  else if (strcmp(p[0], "rede") == 0 && n >= 2) adicionarRede(p[1], n >= 3 ? p[2] : "");
+  else if (strcmp(p[0], "esquecer") == 0 && n >= 2) esquecerRede(p[1]);
+  else if (strcmp(p[0], "broker") == 0 && n >= 3) {
+    if (definirBroker(p[1], atoi(p[2]), n >= 4 ? p[3] : "", n >= 5 ? p[4] : ""))
+      Serial.println("[CONFIG] o broker novo vale apos \"reiniciar\"");
+  } else if (strcmp(p[0], "fabrica") == 0) {
+    if (fsOk) LittleFS.remove(ARQUIVO_CONFIG);
+    Serial.println("[CONFIG] /config.json apagado. Reiniciando...");
+    delay(100);
+    ESP.restart();  // reinicio por software: nao conta como duplo reset
+  } else if (strcmp(p[0], "reiniciar") == 0) ESP.restart();
+  else Serial.println("[ERRO] comando desconhecido ou incompleto. Digite \"ajuda\"");
+}
+
+// Junta os caracteres que chegam ate o Enter, sem travar o loop esperando.
+void lerSerial() {
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\r') continue;
+    if (c != '\n') {
+      if (tamanhoLinha < sizeof linhaSerial - 1) linhaSerial[tamanhoLinha++] = c;
+      continue;
+    }
+    linhaSerial[tamanhoLinha] = '\0';
+    tamanhoLinha = 0;
+    if (linhaSerial[0]) executarComando(linhaSerial);
+  }
+}
+
 // O numero do chip e diferente em cada ESP8266: serve de "numero de serie".
 void iniciarIdentidade() {
   String sufixo = String(ESP.getChipId(), HEX);
@@ -648,7 +710,7 @@ void iniciarModoNormal() {
 
   WiFi.mode(WIFI_STA);  // a busca de rede comeca sozinha no primeiro loop (verificarWifi)
   // ETAPA 3: sem rede salva, entrar no modo config sozinho.
-  if (!redeConfigurada) Serial.println("[AVISO] nenhuma rede salva: funcionando so com a tampa");
+  if (!redeConfigurada) Serial.println("[AVISO] nenhuma rede salva: funcionando so com a tampa. Digite \"ajuda\"");
   rede.setTimeout(1000);  // broker fora do ar não pode travar a caixa
   mqtt.setServer(config.brokerHost, config.brokerPorta);
   mqtt.setSocketTimeout(2);  // padrao 15 s: um broker travado pararia som, LED e sensor
@@ -713,6 +775,7 @@ void loopNormal() {
 
 void loop() {
   fecharJanelaReset();
+  lerSerial();
   if (modo == MODO_CONFIG) loopConfig();
   else loopNormal();
 }
