@@ -271,13 +271,18 @@ void terminarBusca() {
       }
     }
   }
-  WiFi.scanDelete();  // libera a RAM da lista de redes
   if (melhor < 0) {
     // ETAPA 3: depois de algumas buscas sem sucesso, entrar no modo config sozinho.
     Serial.printf("[ERRO] Wi-Fi: nenhuma das %d rede(s) salva(s) esta ao alcance (%d encontradas). "
                   "Nova busca em %lu s\n", config.totalRedes, max(achadas, 0), ESPERA_WIFI / 1000);
-    return;
+    // Mostra entre aspas o que a placa enxerga: ajuda a achar maiuscula ou espaco diferente.
+    for (int i = 0; i < achadas; i++)
+      Serial.printf("  encontrada: \"%s\" (%d dBm)\n", WiFi.SSID(i).c_str(), WiFi.RSSI(i));
+    for (int r = 0; r < config.totalRedes; r++)
+      Serial.printf("  salva:      \"%s\"\n", config.redes[r].ssid);
   }
+  WiFi.scanDelete();  // libera a RAM da lista de redes
+  if (melhor < 0) return;
   Serial.printf("[WIFI] conectando em \"%s\" (sinal %d dBm)\n", config.redes[melhor].ssid, melhorSinal);
   WiFi.begin(config.redes[melhor].ssid, config.redes[melhor].senha);
 }
