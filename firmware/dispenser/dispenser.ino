@@ -83,6 +83,12 @@ bool configDoArquivo = false;  // a config atual veio do /config.json (e nao do 
 const unsigned long ESPERA_WIFI = 30000;  // sem conexao por este tempo: procura de novo
 bool buscandoRede = false;  // um scan esta em andamento
 bool buscarAgora = true;    // procurar ja, sem esperar ESPERA_WIFI (boot ou rede nova)
+// Entrar no modo config sozinho: se desde que ligou a placa NUNCA conectou e ja tentou
+// MAX_TENTATIVAS vezes (rede fora do alcance ou senha errada), o usuario precisa configurar.
+// Se ja conectou alguma vez, a queda e passageira (roteador reiniciando): so tenta de novo.
+const int MAX_TENTATIVAS = 3;
+int tentativasWifi = 0;
+bool jaConectou = false;
 
 // ---- Portal de configuracao (ETAPA 3) ----
 // No modo config a placa vira um ponto de acesso (sem senha) e responde TODO nome de site
@@ -98,6 +104,7 @@ const int MAX_VISTAS = 15;          // redes ao alcance mostradas na pagina
 String vistas[MAX_VISTAS];
 int32_t vistasSinal[MAX_VISTAS];
 int totalVistas = 0;
+void iniciarModoConfig();  // definida mais abaixo, mas usada antes, em verificarWifi()
 
 // ---- Comandos pelo Monitor Serial ----
 char linhaSerial[160];
@@ -289,7 +296,7 @@ void terminarBusca() {
     }
   }
   if (melhor < 0) {
-    // ETAPA 3: depois de algumas buscas sem sucesso, entrar no modo config sozinho.
+    // Se a placa nunca conectou, verificarWifi() conta as tentativas e abre o modo config.
     Serial.printf("[ERRO] Wi-Fi: nenhuma das %d rede(s) salva(s) esta ao alcance (%d encontradas). "
                   "Nova busca em %lu s\n", config.totalRedes, max(achadas, 0), ESPERA_WIFI / 1000);
     // Mostra entre aspas o que a placa enxerga: ajuda a achar maiuscula ou espaco diferente.
@@ -311,8 +318,12 @@ void verificarWifi() {
   if (estado != wifiAnterior) {
     wifiAnterior = estado;
     ultimoWifi = millis();
-    if (estado == WL_CONNECTED) Serial.printf("[OK] Wi-Fi conectado em \"%s\". IP da placa: %s\n",
-                                              WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
+    if (estado == WL_CONNECTED) {
+      jaConectou = true;
+      tentativasWifi = 0;
+      Serial.printf("[OK] Wi-Fi conectado em \"%s\". IP da placa: %s\n",
+                    WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
+    }
     // Logo apos o WiFi.begin() o estado fica "desconectado" por alguns segundos enquanto
     // negocia com o roteador: isso e normal, nao e erro. So avisa os estados de falha.
     else if (!buscandoRede && estado != WL_DISCONNECTED && estado != WL_IDLE_STATUS)
@@ -322,6 +333,11 @@ void verificarWifi() {
   if (buscandoRede) { terminarBusca(); return; }
   if (buscarAgora || millis() - ultimoWifi > ESPERA_WIFI) {
     buscarAgora = false;
+    if (!jaConectou && ++tentativasWifi > MAX_TENTATIVAS) {
+      Serial.printf("[WIFI] %d tentativas sem conectar desde que ligou: entrando no modo config\n", MAX_TENTATIVAS);
+      iniciarModoConfig();
+      return;
+    }
     iniciarBusca();
   }
 }
@@ -993,8 +1009,6 @@ void iniciarModoNormal() {
   tComando = base + "comando";
 
   WiFi.mode(WIFI_STA);  // a busca de rede comeca sozinha no primeiro loop (verificarWifi)
-  // ETAPA 3: sem rede salva, entrar no modo config sozinho.
-  if (!redeConfigurada) Serial.println("[AVISO] nenhuma rede salva: funcionando so com a tampa. Digite \"ajuda\"");
   rede.setTimeout(1000);  // broker fora do ar não pode travar a caixa
   mqtt.setServer(config.brokerHost, config.brokerPorta);
   mqtt.setSocketTimeout(2);  // padrao 15 s: um broker travado pararia som, LED e sensor
@@ -1026,8 +1040,12 @@ void setup() {
   carregarConfig();
   iniciarIdentidade();
 
+  // Duplo reset, ou nenhuma rede salva (dispenser novo, recem-tirado da caixa): configurar.
   if (duploReset) iniciarModoConfig();
-  else iniciarModoNormal();
+  else if (!redeConfigurada) {
+    Serial.println("[CONFIG] nenhuma rede salva");
+    iniciarModoConfig();
+  } else iniciarModoNormal();
 }
 
 void loopNormal() {
