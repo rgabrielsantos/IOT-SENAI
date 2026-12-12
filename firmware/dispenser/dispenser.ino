@@ -6,12 +6,14 @@
 // Roteiro da configuracao pelo usuario final (cada etapa marcada no codigo com "ETAPA n"):
 //   1. Duplo reset entra no modo configuracao ............................ PRONTO
 //   2. Config (varias redes + broker) salva no LittleFS ................... PRONTO
-//   3. Portal cativo: a placa vira ponto de acesso e serve a pagina ....... a fazer
+//   3. Portal cativo: a placa vira ponto de acesso e serve a pagina ....... PRONTO
 //   4. Broker na nuvem (TLS) e ID gerado pelo chip ........................ a fazer
 //
 // Comandos pelo Monitor Serial (115200, final de linha "Nova linha"); digite "ajuda".
 #include <ESP8266WiFi.h>
-#include <LittleFS.h>  // ja vem com a placa ESP8266: nao precisa instalar
+#include <ESP8266WebServer.h>  // estes tres ja vem com a placa ESP8266: nao precisa instalar
+#include <DNSServer.h>
+#include <LittleFS.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
 #include <Wire.h>
@@ -81,6 +83,21 @@ bool configDoArquivo = false;  // a config atual veio do /config.json (e nao do 
 const unsigned long ESPERA_WIFI = 30000;  // sem conexao por este tempo: procura de novo
 bool buscandoRede = false;  // um scan esta em andamento
 bool buscarAgora = true;    // procurar ja, sem esperar ESPERA_WIFI (boot ou rede nova)
+
+// ---- Portal de configuracao (ETAPA 3) ----
+// No modo config a placa vira um ponto de acesso (sem senha) e responde TODO nome de site
+// com o proprio IP (DNSServer). Por isso o celular abre a pagina sozinho: e o "portal cativo",
+// o mesmo truque do Wi-Fi de aeroporto.
+const IPAddress IP_PORTAL(192, 168, 4, 1);
+const unsigned long TEMPO_CONFIG = 5UL * 60UL * 1000UL;  // 5 min sem ninguem usar: volta ao normal
+ESP8266WebServer servidor(80);
+DNSServer dns;
+unsigned long ultimaAtividade = 0;  // ultima vez que alguem abriu ou enviou a pagina
+unsigned long reiniciarEm = 0;      // 0 = nao; senao, o millis() em que a placa reinicia
+const int MAX_VISTAS = 15;          // redes ao alcance mostradas na pagina
+String vistas[MAX_VISTAS];
+int32_t vistasSinal[MAX_VISTAS];
+int totalVistas = 0;
 
 // ---- Comandos pelo Monitor Serial ----
 char linhaSerial[160];
@@ -382,7 +399,10 @@ void atualizarTela() {
   if (!lcdOk) return;
   if (mensagemAtiva && millis() - mensagemDesde >= TEMPO_MENSAGEM) mensagemAtiva = false;
   char l0[24], l1[24];
-  if (modo == MODO_CONFIG) {
+  if (modo == MODO_CONFIG && reiniciarEm) {
+    strcpy(l0, "Reiniciando...");
+    strcpy(l1, "Aguarde");
+  } else if (modo == MODO_CONFIG) {
     strcpy(l0, "Modo config");
     snprintf(l1, sizeof l1, "%s", nomeRedeConfig.c_str());  // rede que o usuario procura no celular
   } else if (janelaReset) {
@@ -706,16 +726,259 @@ void iniciarIdentidade() {
   idDispositivo = ID_FIXO;  // ETAPA 4: idDispositivo = "disp-" + sufixo;
 }
 
+// ---- Portal de configuracao (ETAPA 3) ----
+
+// O nome de uma rede pode ter < > " & ... Sem "escapar", um vizinho que chamasse a rede
+// de <script>...</script> rodaria codigo na pagina do seu celular (ataque XSS).
+String escaparHtml(const String& texto) {
+  String r;
+  r.reserve(texto.length() + 8);
+  for (unsigned int i = 0; i < texto.length(); i++) {
+    char c = texto[i];
+    switch (c) {
+      case '&':  r += "&amp;";  break;
+      case '<':  r += "&lt;";   break;
+      case '>':  r += "&gt;";   break;
+      case '"':  r += "&quot;"; break;
+      case '\'': r += "&#39;";  break;
+      default:   r += c;
+    }
+  }
+  return r;
+}
+
+const char* forcaSinal(int32_t rssi) {
+  return rssi > -60 ? "sinal forte" : rssi > -75 ? "sinal médio" : "sinal fraco";
+}
+
+// Procura as redes ao alcance para mostrar na pagina. Aqui o scan pode travar ~2 s: e feito
+// antes de ligar o ponto de acesso, quando ainda nao ha ninguem conectado.
+void procurarRedesVisiveis() {
+  totalVistas = 0;
+  int achadas = WiFi.scanNetworks();
+  for (int i = 0; i < achadas; i++) {
+    String nome = WiFi.SSID(i);
+    int32_t sinal = WiFi.RSSI(i);
+    if (nome.isEmpty()) continue;  // rede oculta: o usuario pode digitar o nome
+    int j = 0;
+    while (j < totalVistas && vistas[j] != nome) j++;
+    if (j < totalVistas) {         // mesmo nome (roteador + repetidor): fica o melhor sinal
+      if (sinal > vistasSinal[j]) vistasSinal[j] = sinal;
+    } else if (totalVistas < MAX_VISTAS) {
+      vistas[totalVistas] = nome;
+      vistasSinal[totalVistas++] = sinal;
+    }
+  }
+  WiFi.scanDelete();
+  // Ordena do sinal mais forte para o mais fraco (ordenacao por insercao: lista pequena).
+  for (int i = 1; i < totalVistas; i++) {
+    for (int j = i; j > 0 && vistasSinal[j] > vistasSinal[j - 1]; j--) {
+      String nome = vistas[j]; vistas[j] = vistas[j - 1]; vistas[j - 1] = nome;
+      int32_t sinal = vistasSinal[j]; vistasSinal[j] = vistasSinal[j - 1]; vistasSinal[j - 1] = sinal;
+    }
+  }
+  Serial.printf("[CONFIG] %d rede(s) ao alcance para mostrar na pagina\n", totalVistas);
+}
+
+// O CSS fica na flash (PROGMEM), nao na RAM, que no ESP8266 e pouca.
+static const char ESTILO[] PROGMEM = R"(
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#f2f4f7;color:#1d2430}
+main{max-width:420px;margin:0 auto;padding:20px}h1{font-size:1.4em;margin:0 0 4px}h2{font-size:1.1em;margin:28px 0 8px}
+.id{color:#667;margin:0 0 20px}label{display:block;font-weight:600;margin:16px 0 6px}
+input{width:100%;padding:12px;font-size:1em;border:1px solid #c5ccd6;border-radius:8px}
+.ver{font-weight:normal}.ver input{width:auto;margin-right:6px}
+.redes button{display:flex;justify-content:space-between;width:100%;margin:6px 0;padding:12px;
+background:#fff;border:1px solid #c5ccd6;border-radius:8px;font-size:1em;text-align:left}
+.redes small{color:#667}button,.botao{cursor:pointer}
+.principal{width:100%;margin-top:24px;padding:14px;font-size:1.1em;font-weight:600;color:#fff;
+background:#1f6feb;border:0;border-radius:8px}
+.sec,.botao{display:inline-block;padding:8px 14px;background:#fff;color:#1d2430;border:1px solid #c5ccd6;
+border-radius:8px;font-size:.95em;text-decoration:none}
+.salva{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #dde}
+details{margin-top:20px}summary{cursor:pointer;color:#445}.dica{color:#667}.sair{margin-top:28px}
+)";
+
+void enviarPagina(const String& corpo) {
+  String p;
+  p.reserve(corpo.length() + 1400);
+  p += F("<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">"
+         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+         "<title>Configurar dispenser</title><style>");
+  p += FPSTR(ESTILO);
+  p += F("</style></head><body><main>");
+  p += corpo;
+  p += F("</main></body></html>");
+  servidor.sendHeader("Cache-Control", "no-store");
+  servidor.send(200, "text/html; charset=utf-8", p);
+}
+
+void paginaMensagem(const char* titulo, const String& texto, bool comVoltar) {
+  String c = "<h1>";
+  c += titulo;
+  c += "</h1><p>";
+  c += escaparHtml(texto);
+  c += "</p>";
+  if (comVoltar) c += F("<a class=\"botao\" href=\"/\">Voltar</a>");
+  enviarPagina(c);
+}
+
+// GET / : o formulario.
+void paginaInicial() {
+  ultimaAtividade = millis();
+  String c;
+  c.reserve(3500);
+  c += F("<h1>Configurar dispenser</h1><p class=\"id\">");
+  c += escaparHtml(nomeRedeConfig);
+  c += F("</p><form method=\"post\" action=\"/salvar\">"
+         "<label for=\"ssid\">Rede Wi-Fi (2,4 GHz)</label>"
+         "<input id=\"ssid\" name=\"ssid\" maxlength=\"32\" autocomplete=\"off\" "
+         "autocapitalize=\"none\" placeholder=\"Toque numa rede abaixo ou digite\">");
+  if (totalVistas == 0) c += F("<p class=\"dica\">Nenhuma rede encontrada. Digite o nome.</p>");
+  c += F("<div class=\"redes\">");
+  for (int i = 0; i < totalVistas; i++) {
+    String nome = escaparHtml(vistas[i]);
+    c += F("<button type=\"button\" onclick=\"escolher(this)\" data-s=\"");
+    c += nome;
+    c += F("\"><span>");
+    c += nome;
+    c += F("</span><small>");
+    c += forcaSinal(vistasSinal[i]);
+    c += F("</small></button>");
+  }
+  c += F("</div><label for=\"senha\">Senha do Wi-Fi</label>"
+         "<input id=\"senha\" name=\"senha\" type=\"password\" maxlength=\"64\">"
+         "<label class=\"ver\"><input type=\"checkbox\" onclick=\"mostrar(this)\">mostrar senha</label>"
+         "<details><summary>Avançado: servidor MQTT (broker)</summary>"
+         "<label for=\"host\">Endereço</label><input id=\"host\" name=\"host\" maxlength=\"64\" value=\"");
+  c += escaparHtml(config.brokerHost);
+  c += F("\"><label for=\"porta\">Porta</label>"
+         "<input id=\"porta\" name=\"porta\" type=\"number\" min=\"1\" max=\"65535\" value=\"");
+  c += String(config.brokerPorta);
+  c += F("\"><label for=\"busuario\">Usuário (vazio = sem login)</label>"
+         "<input id=\"busuario\" name=\"busuario\" maxlength=\"32\" autocapitalize=\"none\" value=\"");
+  c += escaparHtml(config.brokerUsuario);
+  c += F("\"><label for=\"bsenha\">Senha (vazio = manter a atual)</label>"
+         "<input id=\"bsenha\" name=\"bsenha\" type=\"password\" maxlength=\"64\"></details>"
+         "<button class=\"principal\">Salvar e conectar</button></form>"
+         "<h2>Redes salvas</h2>");
+  if (config.totalRedes == 0) c += F("<p class=\"dica\">Nenhuma ainda.</p>");
+  for (int i = 0; i < config.totalRedes; i++) {
+    String nome = escaparHtml(config.redes[i].ssid);
+    c += F("<form method=\"post\" action=\"/esquecer\" class=\"salva\"><span>");
+    c += nome;
+    c += F("</span><input type=\"hidden\" name=\"ssid\" value=\"");
+    c += nome;
+    c += F("\"><button class=\"sec\">Esquecer</button></form>");
+  }
+  c += F("<form method=\"post\" action=\"/sair\" class=\"sair\"><button class=\"sec\">Sair sem salvar</button></form>"
+         "<script>"
+         "function escolher(b){document.getElementById('ssid').value=b.dataset.s;"
+         "document.getElementById('senha').focus()}"
+         "function mostrar(c){document.getElementById('senha').type=c.checked?'text':'password'}"
+         "</script>");
+  enviarPagina(c);
+}
+
+// POST /salvar : valida TUDO antes de mudar qualquer coisa (nada de salvar pela metade).
+void salvarPortal() {
+  ultimaAtividade = millis();
+  String ssid = servidor.arg("ssid");
+  String senha = servidor.arg("senha");
+  String host = servidor.arg("host");
+  host.trim();
+  int porta = servidor.arg("porta").toInt();
+  String usuario = servidor.arg("busuario");
+  String bsenha = servidor.arg("bsenha");
+
+  const char* erro = nullptr;
+  if (ssid.length()) erro = validarRede(ssid.c_str(), senha.c_str());
+  else if (config.totalRedes == 0) erro = "Escolha uma rede Wi-Fi.";
+  if (!erro && host.length()) erro = validarBroker(host.c_str(), porta);
+  if (erro) {
+    paginaMensagem("Não foi possível salvar", erro, true);
+    return;
+  }
+
+  if (host.length()) {
+    // Senha do broker vazia = manter a atual (o campo nunca mostra a senha salva).
+    // Copia antes: definirBroker() escreve em config.brokerSenha.
+    char senhaBroker[sizeof config.brokerSenha];
+    strlcpy(senhaBroker, !usuario.length() ? "" : bsenha.length() ? bsenha.c_str() : config.brokerSenha,
+            sizeof senhaBroker);
+    definirBroker(host.c_str(), porta, usuario.c_str(), senhaBroker);
+  }
+  if (ssid.length()) adicionarRede(ssid.c_str(), senha.c_str());
+
+  String texto = ssid.length()
+    ? "O dispenser vai reiniciar e conectar em \"" + ssid + "\". Pode desconectar o celular desta rede."
+    : String("O dispenser vai reiniciar com as novas configurações.");
+  paginaMensagem("Salvo!", texto, false);
+  reiniciarEm = millis() + 3000;  // da tempo da resposta chegar ao celular antes de reiniciar
+}
+
+// POST /esquecer : apaga uma rede salva e volta ao formulario.
+void esquecerPortal() {
+  ultimaAtividade = millis();
+  esquecerRede(servidor.arg("ssid").c_str());
+  servidor.sendHeader("Location", "/");
+  servidor.send(303, "text/plain", "");
+}
+
+// POST /sair : reinicia sem mudar nada.
+void sairPortal() {
+  paginaMensagem("Saindo", "O dispenser vai reiniciar e voltar ao normal.", false);
+  reiniciarEm = millis() + 2000;
+}
+
+// Qualquer outro endereco (inclusive os testes de "tem internet?" que Android, iPhone e
+// Windows fazem ao conectar) e mandado para a pagina: e isso que faz o portal abrir sozinho.
+void redirecionar() {
+  servidor.sendHeader("Location", String("http://") + IP_PORTAL.toString() + "/");
+  servidor.send(302, "text/plain", "");
+}
+
 // ---- Modo configuracao ----
 void iniciarModoConfig() {
   modo = MODO_CONFIG;
-  WiFi.mode(WIFI_OFF);  // ETAPA 3: WiFi.softAP(nomeRedeConfig) + DNSServer + servidor web
-  Serial.printf("[CONFIG] modo configuracao. Rede de configuracao: %s\n", nomeRedeConfig.c_str());
-  Serial.println("[CONFIG] portal ainda nao implementado (ETAPA 3). Aperte reset 1x para sair.");
+  pararToque();
+  if (mqtt.connected()) mqtt.disconnect();
+  WiFi.mode(WIFI_STA);
+  WiFi.disconnect();
+  procurarRedesVisiveis();
+
+  WiFi.mode(WIFI_AP);
+  WiFi.softAPConfig(IP_PORTAL, IP_PORTAL, IPAddress(255, 255, 255, 0));
+  WiFi.softAP(nomeRedeConfig);  // sem senha: qualquer um perto pode configurar (ver README)
+  dns.start(53, "*", IP_PORTAL);  // "*" = responde qualquer nome de site com o IP da placa
+
+  servidor.on("/", HTTP_GET, paginaInicial);
+  servidor.on("/salvar", HTTP_POST, salvarPortal);
+  servidor.on("/esquecer", HTTP_POST, esquecerPortal);
+  servidor.on("/sair", HTTP_POST, sairPortal);
+  servidor.onNotFound(redirecionar);
+  servidor.begin();
+  ultimaAtividade = millis();
+
+  Serial.printf("[CONFIG] modo configuracao: conecte o celular na rede \"%s\" (sem senha)\n",
+                nomeRedeConfig.c_str());
+  Serial.printf("[CONFIG] se a pagina nao abrir sozinha, acesse http://%s\n", IP_PORTAL.toString().c_str());
 }
 
 void loopConfig() {
-  // ETAPA 3: dns.processNextRequest(); servidor.handleClient();
+  dns.processNextRequest();
+  servidor.handleClient();
+  digitalWrite(PIN_LED, (millis() / 1000) % 2 ? HIGH : LOW);  // pisca devagar: "em configuracao"
+
+  if (reiniciarEm && (long)(millis() - reiniciarEm) >= 0) {
+    Serial.println("[CONFIG] reiniciando...");
+    ESP.restart();  // reinicio por software: volta no modo normal, com a config nova
+  }
+  // Ninguem mexeu na pagina por TEMPO_CONFIG: volta ao normal. Um dispenser de remedio nao
+  // pode ficar preso no modo config (e sem alarmes) porque alguem apertou reset 2x sem querer.
+  if (!reiniciarEm && millis() - ultimaAtividade > TEMPO_CONFIG) {
+    Serial.println("[CONFIG] 5 min sem uso: voltando ao modo normal");
+    ESP.restart();
+  }
   verificarLcd();
   atualizarTela();
 }
@@ -742,7 +1005,7 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.println();
-  Serial.println("=== Caixa de remedios v4 ===");
+  Serial.println("=== Caixa de remedios v5 ===");
   Serial.printf("Motivo do ultimo reinicio: %s\n", ESP.getResetReason().c_str());
   bool duploReset = detectarDuploReset();  // o quanto antes: a janela conta a partir do boot
 
