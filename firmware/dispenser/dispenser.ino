@@ -5,7 +5,7 @@
 //
 // Roteiro da configuracao pelo usuario final (cada etapa marcada no codigo com "ETAPA n"):
 //   1. Duplo reset entra no modo configuracao ............................ PRONTO
-//   2. Config (varias redes + broker) salva no LittleFS + ESP8266WiFiMulti . a fazer
+//   2. Config (varias redes + broker) salva no LittleFS ................... a fazer
 //   3. Portal cativo: a placa vira ponto de acesso e serve a pagina ....... a fazer
 //   4. Broker na nuvem (TLS) e ID gerado pelo chip ........................ a fazer
 #include <ESP8266WiFi.h>
@@ -68,6 +68,13 @@ struct Config {
   char brokerSenha[65];
 };
 Config config;
+
+// ---- Busca de rede ----
+// A placa procura (scan) as redes ao alcance e conecta na salva de sinal mais forte.
+// O scan roda "em segundo plano": o loop continua tocando o alarme e lendo a tampa.
+const unsigned long ESPERA_WIFI = 30000;  // sem conexao por este tempo: procura de novo
+bool buscandoRede = false;  // um scan esta em andamento
+bool buscarAgora = true;    // procurar ja, sem esperar ESPERA_WIFI (boot ou rede nova)
 
 // ---- Modo de funcionamento ----
 enum Modo { MODO_NORMAL, MODO_CONFIG };
@@ -227,25 +234,60 @@ void aoReceber(char*, byte* dados, unsigned int tamanho) {
   enviarEvento("alertando", alarmeDivisoria, alarmeId);
 }
 
-// ETAPA 2: trocar por ESP8266WiFiMulti, cadastrando todas as config.redes
-// (ele testa as que estao ao alcance e fica com a de sinal mais forte).
-void iniciarWifi() {
-  WiFi.begin(config.redes[0].ssid, config.redes[0].senha);
+// Por que nao usar a ESP8266WiFiMulti? Ela faz o mesmo, mas o run() dela TRAVA o loop por
+// varios segundos enquanto procura e conecta: o alarme parava de tocar e a tampa nao era lida.
+// Aqui o scan e assincrono: comeca num loop e o resultado e lido num loop seguinte.
+void iniciarBusca() {
+  WiFi.disconnect();     // para a tentativa anterior (o ESP insiste sozinho na ultima rede)
+  WiFi.scanNetworks(true);  // true = assincrono: retorna na hora
+  buscandoRede = true;
+  ultimoWifi = millis();
+  Serial.println("[WIFI] procurando redes salvas...");
 }
 
-// Informa cada mudanca do Wi-Fi e tenta de novo se ficar 30 s sem conexao.
+// O scan terminou? Escolhe, entre as redes salvas que apareceram, a de sinal mais forte.
+void terminarBusca() {
+  int achadas = WiFi.scanComplete();
+  if (achadas == WIFI_SCAN_RUNNING) return;  // ainda procurando: volta no proximo loop
+  buscandoRede = false;
+  ultimoWifi = millis();
+  int melhor = -1;
+  int32_t melhorSinal = -1000;
+  for (int i = 0; i < achadas; i++) {      // achadas < 0 (scan falhou) nao entra no for
+    for (int r = 0; r < config.totalRedes; r++) {
+      if (WiFi.SSID(i) == config.redes[r].ssid && WiFi.RSSI(i) > melhorSinal) {
+        melhor = r;
+        melhorSinal = WiFi.RSSI(i);
+      }
+    }
+  }
+  WiFi.scanDelete();  // libera a RAM da lista de redes
+  if (melhor < 0) {
+    // ETAPA 3: depois de algumas buscas sem sucesso, entrar no modo config sozinho.
+    Serial.printf("[ERRO] Wi-Fi: nenhuma das %d rede(s) salva(s) esta ao alcance (%d encontradas). "
+                  "Nova busca em %lu s\n", config.totalRedes, max(achadas, 0), ESPERA_WIFI / 1000);
+    return;
+  }
+  Serial.printf("[WIFI] conectando em \"%s\" (sinal %d dBm)\n", config.redes[melhor].ssid, melhorSinal);
+  WiFi.begin(config.redes[melhor].ssid, config.redes[melhor].senha);
+}
+
+// Informa cada mudanca do Wi-Fi e procura de novo se ficar ESPERA_WIFI sem conexao.
 void verificarWifi() {
   if (!redeConfigurada) return;
   int estado = WiFi.status();
   if (estado != wifiAnterior) {
     wifiAnterior = estado;
     ultimoWifi = millis();
-    if (estado == WL_CONNECTED) Serial.printf("[OK] Wi-Fi conectado. IP da placa: %s\n", WiFi.localIP().toString().c_str());
-    else Serial.printf("[ERRO] Wi-Fi: %s\n", erroWifi(estado));
-  } else if (estado != WL_CONNECTED && millis() - ultimoWifi > 30000) {
-    ultimoWifi = millis();
-    Serial.printf("[ERRO] Wi-Fi: %s. Tentando de novo...\n", erroWifi(estado));
-    iniciarWifi();
+    if (estado == WL_CONNECTED) Serial.printf("[OK] Wi-Fi conectado em \"%s\". IP da placa: %s\n",
+                                              WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
+    else if (!buscandoRede) Serial.printf("[ERRO] Wi-Fi: %s\n", erroWifi(estado));
+  }
+  if (estado == WL_CONNECTED) return;
+  if (buscandoRede) { terminarBusca(); return; }
+  if (buscarAgora || millis() - ultimoWifi > ESPERA_WIFI) {
+    buscarAgora = false;
+    iniciarBusca();
   }
 }
 
@@ -337,6 +379,7 @@ void atualizarTela() {
   } else {
     strcpy(l0, tampaAberta ? "Tampa aberta" : "Caixa Remedios");
     strcpy(l1, !redeConfigurada ? "Wi-Fi nao config"
+               : buscandoRede ? "Procurando rede"
                : WiFi.status() != WL_CONNECTED ? "Sem Wi-Fi"
                : !mqtt.connected() ? "Sem broker" : "Online");
   }
@@ -465,10 +508,9 @@ void iniciarModoNormal() {
   tEvento = base + "evento";
   tComando = base + "comando";
 
-  WiFi.mode(WIFI_STA);
-  // ETAPA 3: sem rede salva (ou nenhuma conecta em ~30 s), entrar no modo config sozinho.
-  if (redeConfigurada) iniciarWifi();
-  else Serial.println("[AVISO] Wi-Fi nao preenchido em segredos.h: funcionando so com a tampa");
+  WiFi.mode(WIFI_STA);  // a busca de rede comeca sozinha no primeiro loop (verificarWifi)
+  // ETAPA 3: sem rede salva, entrar no modo config sozinho.
+  if (!redeConfigurada) Serial.println("[AVISO] Wi-Fi nao preenchido em segredos.h: funcionando so com a tampa");
   rede.setTimeout(1000);  // broker fora do ar não pode travar a caixa
   mqtt.setServer(config.brokerHost, config.brokerPorta);
   mqtt.setSocketTimeout(2);  // padrao 15 s: um broker travado pararia som, LED e sensor
@@ -479,7 +521,7 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.println();
-  Serial.println("=== Caixa de remedios v3 ===");
+  Serial.println("=== Caixa de remedios v4 ===");
   Serial.printf("Motivo do ultimo reinicio: %s\n", ESP.getResetReason().c_str());
   bool duploReset = detectarDuploReset();  // o quanto antes: a janela conta a partir do boot
 
