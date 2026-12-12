@@ -80,7 +80,7 @@ Não alimente o módulo reed com 5 V: o DO iria a 5 V em um pino de 3,3 V.
 1. Arduino IDE: em Preferências, adicionar a URL
    `https://arduino.esp8266.com/stable/package_esp8266com_index.json` e instalar "esp8266".
 2. Placa: "LOLIN(WEMOS) D1 R1". Bibliotecas: PubSubClient e ArduinoJson.
-3. Preencher `firmware/dispenser/segredos.h` e carregar `dispenser.ino`.
+3. Copiar `firmware/dispenser/segredos.exemplo.h` para `segredos.h` (fica fora do Git), preencher e carregar `dispenser.ino`.
 4. Com a placa gravada, NÃO rode `npm run dispositivo` (os dois usariam o mesmo ID).
 5. Abra o Monitor Serial em 115200. A placa mostra `[OK]`/`[ERRO]` para Wi-Fi e MQTT e,
    a cada 10 s, uma linha `[estado]` com a leitura do sensor. Sem Wi-Fi preenchido em
