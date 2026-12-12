@@ -9,6 +9,17 @@
 #include <LiquidCrystal_I2C.h>
 #include "segredos.h"  // WIFI_NOME, WIFI_SENHA e MQTT_HOST (fora do Git)
 
+// Campos opcionais de segredos.h: se nao existirem, valem estes.
+#ifndef MQTT_PORTA
+#define MQTT_PORTA 1883
+#endif
+#ifndef MQTT_USUARIO
+#define MQTT_USUARIO ""
+#endif
+#ifndef MQTT_SENHA
+#define MQTT_SENHA ""
+#endif
+
 // ---- Mesmos pinos do código que já funciona na caixa ----
 const int PIN_SENSOR = D6;
 // ATENCAO: na D1 R1 o D3 e o MESMO pino do SCL (GPIO5), que o display usa.
@@ -28,9 +39,30 @@ const int NOTAS[]  = { 523, 659, 784,   0, 784, 659, 880,   0 };
 const int TEMPOS[] = { 150, 150, 220, 100, 150, 150, 300, 600 };
 const int TOTAL_NOTAS = sizeof(NOTAS) / sizeof(NOTAS[0]);
 
-const char* ID = "disp01";
+// ETAPA 4: o ID passara a vir do chip (ver iniciarIdentidade), para cada dispenser ser unico.
+// Por enquanto fica "disp01" porque a central e a interface esperam esse nome.
+const char* ID_FIXO = "disp01";
 const int TOTAL_DIVISORIAS = 4;  // igual a TOTAL_DIVISORIAS em src/contrato.ts
 const unsigned long LIMITE_ALARME = 30UL * 60UL * 1000UL;
+
+// ---- Configuracao (redes e broker) ----
+// Tudo que o usuario final vai poder mudar fica neste struct. Hoje ele e preenchido com
+// segredos.h; na ETAPA 2 so a funcao carregarConfig() muda (passa a ler do LittleFS).
+const int MAX_REDES = 5;  // a placa tem pouca RAM: poucas redes bastam
+struct Rede {
+  char ssid[33];   // o Wi-Fi aceita ate 32 caracteres no nome
+  char senha[65];  // e ate 64 na senha
+};
+struct Config {
+  Rede redes[MAX_REDES];
+  int totalRedes;
+  char brokerHost[65];
+  uint16_t brokerPorta;
+  char brokerUsuario[33];
+  char brokerSenha[65];
+};
+Config config;
+String idDispositivo;  // usado nos topicos MQTT
 
 WiFiClient rede;
 PubSubClient mqtt(rede);
@@ -174,6 +206,12 @@ void aoReceber(char*, byte* dados, unsigned int tamanho) {
   enviarEvento("alertando", alarmeDivisoria, alarmeId);
 }
 
+/// ETAPA 2: trocar por ESP8266WiFiMulti, cadastrando todas as config.redes
+// (ele testa as que estao ao alcance e fica com a de sinal mais forte).
+void iniciarWifi() {
+  WiFi.begin(config.redes[0].ssid, config.redes[0].senha);
+}
+
 // Informa cada mudanca do Wi-Fi e tenta de novo se ficar 30 s sem conexao.
 void verificarWifi() {
   if (!redeConfigurada) return;
@@ -186,16 +224,19 @@ void verificarWifi() {
   } else if (estado != WL_CONNECTED && millis() - ultimoWifi > 30000) {
     ultimoWifi = millis();
     Serial.printf("[ERRO] Wi-Fi: %s. Tentando de novo...\n", erroWifi(estado));
-    WiFi.begin(WIFI_NOME, WIFI_SENHA);
+    iniciarWifi();
   }
 }
 
 void conectar() {
   if (!redeConfigurada || WiFi.status() != WL_CONNECTED || millis() - ultimaTentativa < 5000) return;
   ultimaTentativa = millis();
-  String cliente = String("caixa-") + ID;
+  String cliente = String("caixa-") + idDispositivo;
+  // Usuario e senha vazios = broker sem login (o broker local de hoje).
+  const char* usuario = config.brokerUsuario[0] ? config.brokerUsuario : nullptr;
+  const char* senha = config.brokerSenha[0] ? config.brokerSenha : nullptr;
   // Last Will: se a caixa cair, o broker publica "0" sozinho.
-  if (!mqtt.connect(cliente.c_str(), tOnline.c_str(), 1, true, "0")) {
+  if (!mqtt.connect(cliente.c_str(), usuario, senha, tOnline.c_str(), 1, true, "0")) {
     Serial.printf("[ERRO] MQTT (%d): %s\n", mqtt.state(), erroMqtt(mqtt.state()));
     return;
   }
@@ -321,6 +362,28 @@ void lerTampa() {
   }
 }
 
+// ---- Configuracao ----
+// ETAPA 2: ler /config.json do LittleFS; se nao existir, voltar com totalRedes = 0.
+// Hoje: copia os valores de segredos.h para o struct.
+void carregarConfig() {
+  memset(&config, 0, sizeof config);
+  if (strcmp(WIFI_NOME, "NOME_DA_REDE") != 0) {
+    strlcpy(config.redes[0].ssid, WIFI_NOME, sizeof config.redes[0].ssid);
+    strlcpy(config.redes[0].senha, WIFI_SENHA, sizeof config.redes[0].senha);
+    config.totalRedes = 1;
+  }
+  strlcpy(config.brokerHost, MQTT_HOST, sizeof config.brokerHost);
+  config.brokerPorta = MQTT_PORTA;
+  strlcpy(config.brokerUsuario, MQTT_USUARIO, sizeof config.brokerUsuario);
+  strlcpy(config.brokerSenha, MQTT_SENHA, sizeof config.brokerSenha);
+  redeConfigurada = config.totalRedes > 0;
+}
+
+// O numero do chip e diferente em cada ESP8266: serve de "numero de serie".
+void iniciarIdentidade() {
+  idDispositivo = ID_FIXO;  // ETAPA 4: idDispositivo = "disp-" + String(ESP.getChipId(), HEX);
+}
+
 void setup() {
   Serial.begin(115200);
   delay(200);
@@ -335,7 +398,13 @@ void setup() {
   Wire.begin(PIN_SDA, PIN_SCL);
   iniciarLcd();
 
-  String base = String("dispenser/") + ID + "/";
+  // Sem isto o ESP8266 grava a ultima rede na flash por conta propria e reconecta
+  // nela sozinho no boot, passando por cima da nossa lista de redes.
+  WiFi.persistent(false);
+  carregarConfig();
+  iniciarIdentidade();
+
+  String base = String("dispenser/") + idDispositivo + "/";
   tOnline = base + "online";
   tStatus = base + "status";
   tEvento = base + "evento";
@@ -343,12 +412,11 @@ void setup() {
 
   tampaAberta = leituraAnterior = digitalRead(PIN_SENSOR) == HIGH;
   abertaDesde = millis();
-  redeConfigurada = strcmp(WIFI_NOME, "NOME_DA_REDE") != 0;
   WiFi.mode(WIFI_STA);
-  if (redeConfigurada) WiFi.begin(WIFI_NOME, WIFI_SENHA);
+  if (redeConfigurada) iniciarWifi();
   else Serial.println("[AVISO] Wi-Fi nao preenchido em segredos.h: funcionando so com a tampa");
   rede.setTimeout(1000);  // broker fora do ar não pode travar a caixa
-  mqtt.setServer(MQTT_HOST, 1883);
+  mqtt.setServer(config.brokerHost, config.brokerPorta);
   mqtt.setSocketTimeout(2);  // padrao 15 s: um broker travado pararia som, LED e sensor
   mqtt.setCallback(aoReceber);
 }
