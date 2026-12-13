@@ -556,7 +556,9 @@ void fecharJanelaReset() {
 // Configuracao "de fabrica": a que vem do segredos.h.
 void configDeFabrica() {
   memset(&config, 0, sizeof config);
-  if (strcmp(WIFI_NOME, "NOME_DA_REDE") != 0) {
+  // Nome vazio (ou o do exemplo) = sem rede de fabrica: a caixa abre o portal no boot.
+  // Sem este cuidado, "" virava uma rede salva sem nome, que nunca conecta.
+  if (WIFI_NOME[0] && strcmp(WIFI_NOME, "NOME_DA_REDE") != 0) {
     strlcpy(config.redes[0].ssid, WIFI_NOME, sizeof config.redes[0].ssid);
     strlcpy(config.redes[0].senha, WIFI_SENHA, sizeof config.redes[0].senha);
     config.totalRedes = 1;
@@ -603,6 +605,8 @@ void carregarConfig() {
     }
   }
   redeConfigurada = config.totalRedes > 0;
+  if (!configDoArquivo && strcmp(config.brokerHost, "SEU_DOMINIO") == 0)
+    Serial.println("[ERRO] segredos.h ainda tem o broker de exemplo (SEU_DOMINIO): preencha o dominio");
 }
 
 // Grava o struct no /config.json. O LittleFS foi feito para flash: se a energia cair no
@@ -709,9 +713,10 @@ void listarConfig() {
   for (int i = 0; i < config.totalRedes; i++)
     Serial.printf("  %d. \"%s\"  (senha: %u caracteres)\n", i + 1, config.redes[i].ssid,
                   (unsigned)strlen(config.redes[i].senha));
-  Serial.printf("[CONFIG] broker: %s:%u (%s)  login: %s\n", config.brokerHost, config.brokerPorta,
-                config.brokerPorta == PORTA_TLS ? "TLS" : "sem criptografia",
-                config.brokerUsuario[0] ? config.brokerUsuario : "(sem login)");
+  Serial.printf("[CONFIG] broker: %s:%u (%s)  login: %s  (senha: %u caracteres)\n", config.brokerHost,
+                config.brokerPorta, config.brokerPorta == PORTA_TLS ? "TLS" : "sem criptografia",
+                config.brokerUsuario[0] ? config.brokerUsuario : "(sem login)",
+                (unsigned)strlen(config.brokerSenha));  // o tamanho ajuda a achar senha errada
 }
 
 // ---- Comandos pelo Monitor Serial ----
