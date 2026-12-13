@@ -7,6 +7,8 @@ Protótipo acadêmico. **Não usar com remédios ou pacientes reais.**
     npm install
     npm run dev        # modo demonstração (sem broker, sem hardware)
 
+O `node_modules` não vai para o Git: depois de um `git pull`, rode `npm install` de novo.
+
 ## Rodar com MQTT (4 terminais)
 
     cp .env.example .env
@@ -152,6 +154,63 @@ mão do TLS leva de 1 a 2 s no ESP8266; com "CPU Frequency: 160 MHz" (menu Ferra
 O `npm run build` ignora o `.env` de propósito: o `dist/` vai para o Git e não pode levar a senha.
 Para usar a interface com o broker, rode `npm run dev`.
 
+## Central e WhatsApp na nuvem (EC2)
+
+Com a central e o WhatsApp no servidor, o PC pode ficar desligado: alarmes, doses perdidas e
+avisos continuam. O PC (ou qualquer um com o `npm run dev`) só é preciso para abrir a interface.
+Testado numa AWS EC2 t3.micro com Ubuntu, a mesma máquina do Mosquitto. Os serviços ficam em
+`deploy/*.service` (systemd): ligam sozinhos no boot e reiniciam se caírem.
+
+**1. Preparar a máquina** (memória extra para o Chrome do WhatsApp, Node.js e Git):
+
+    sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+    echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+    sudo apt-get update && sudo apt-get install -y nodejs npm git
+    node -v    # precisa ser 22 ou mais novo
+
+**2. Baixar o projeto e o Chrome:**
+
+    cd ~ && git clone https://github.com/rgabrielsantos/IOT-SENAI.git && cd IOT-SENAI
+    npm ci
+    npx puppeteer browsers install chrome
+    sudo npx puppeteer browsers install chrome --install-deps --path /tmp/chrome-deps && sudo rm -rf /tmp/chrome-deps
+
+O último comando só instala as bibliotecas do sistema que o Chrome usa. Para conferir:
+`ldd ~/.cache/puppeteer/chrome/linux-*/chrome-linux64/chrome | grep "not found"` não deve mostrar nada.
+
+**3. Configurar** o `.env` do servidor (`nano .env`) só com a parte dos serviços, e proteger o arquivo:
+
+    MQTT_URL=mqtts://SEU_DOMINIO:8883
+    DEVICE_ID=disp-xxxxxx
+    MQTT_USUARIO=central
+    MQTT_SENHA=...
+
+    chmod 600 .env
+
+**4. Trocar a central de lugar.** Nunca rode duas centrais juntas: a caixa receberia alarmes
+dobrados e o WhatsApp mandaria tudo duas vezes. Desligue a central e o WhatsApp do PC, depois
+traga o estado atual (a central publica o estado retido no broker) e ligue a central no servidor:
+
+    mkdir -p dados && read -rsp "Senha do central: " SC; echo
+    mosquitto_sub -h SEU_DOMINIO -p 8883 --capath /etc/ssl/certs -u central -P "$SC" \
+      -t dispenser/disp-xxxxxx/estado -C 1 -W 10 > dados/estado-disp-xxxxxx.json; unset SC
+    sudo cp deploy/*.service /etc/systemd/system/ && sudo systemctl daemon-reload
+    sudo systemctl enable --now dispenser-central
+    journalctl -u dispenser-central -n 20 --no-pager
+
+**5. WhatsApp:** o primeiro login é no terminal, para escanear o QR code (vira mais um "aparelho
+conectado" no celular que envia os avisos). Quando aparecer `[OK] WhatsApp conectado`, Ctrl+C e:
+
+    WHATSAPP_SEM_SANDBOX=1 TZ=America/Bahia npm run whatsapp
+    sudo systemctl enable --now dispenser-whatsapp
+
+**Atualizar** depois de um merge na `main`:
+
+    cd ~/IOT-SENAI && git pull && npm ci && sudo systemctl restart dispenser-central dispenser-whatsapp
+
+Os serviços rodam com `TZ=America/Bahia`: a central calcula os horários pelo relógio local, e o
+servidor fica em UTC. Em outro fuso, troque nas duas `.service`.
+
 ## Tópicos MQTT (`src/contrato.ts`)
 
 | Tópico | Sentido | Conteúdo |
@@ -180,8 +239,10 @@ Para usar a interface com o broker, rode `npm run dev`.
 - No broker na nuvem, os três usuários leem e escrevem em todo `dispenser/#`. Quem abrir a página
   da interface consegue tirar dela a senha do usuário `interface` e, com ela, ler o estado e pedir
   ações. Falta separar na ACL o que cada usuário pode fazer.
-- Mesmo com o broker na nuvem, a central e o serviço de WhatsApp rodam no PC: com o PC desligado,
-  a caixa não toca e ninguém é avisado.
+- Com a central e o WhatsApp no PC, o PC desligado deixa a caixa sem alarme e ninguém é avisado.
+  No servidor (seção "Central e WhatsApp na nuvem") isso acaba, mas o servidor vira o ponto único:
+  se a EC2 cair, nada toca. A sessão do WhatsApp fica no servidor: quem invadir a máquina manda
+  mensagens pelo número (use um chip de teste).
 - A rede do modo configuração não tem senha: quem estiver perto enquanto ela está no ar pode
   trocar a rede da caixa. Ela só existe durante a configuração (no máximo 5 min sem uso).
 - As senhas de Wi-Fi ficam em texto puro na flash da placa.
