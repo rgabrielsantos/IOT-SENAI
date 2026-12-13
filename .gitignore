@@ -7,3 +7,9 @@ firmware/dispenser/segredos.h
 # Sessao do WhatsApp Web: da acesso a conta que envia os avisos
 .wwebjs_auth/
 .wwebjs_cache/
+
+# Dependencias: cada maquina instala as suas com "npm ci" (Windows e Linux usam binarios diferentes)
+node_modules/
+
+# Estado salvo pela central: remedios, telefones e historico (dado pessoal de saude)
+dados/
