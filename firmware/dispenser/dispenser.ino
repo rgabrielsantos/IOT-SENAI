@@ -7,18 +7,21 @@
 //   1. Duplo reset entra no modo configuracao ............................ PRONTO
 //   2. Config (varias redes + broker) salva no LittleFS ................... PRONTO
 //   3. Portal cativo: a placa vira ponto de acesso e serve a pagina ....... PRONTO
-//   4. Broker na nuvem (TLS) e ID gerado pelo chip ........................ a fazer
+//   4. Broker na nuvem (TLS) e ID gerado pelo chip ........................ PRONTO
 //
 // Comandos pelo Monitor Serial (115200, final de linha "Nova linha"); digite "ajuda".
 #include <ESP8266WiFi.h>
-#include <ESP8266WebServer.h>  // estes tres ja vem com a placa ESP8266: nao precisa instalar
+#include <ESP8266WebServer.h>  // estes quatro ja vem com a placa ESP8266: nao precisa instalar
 #include <DNSServer.h>
 #include <LittleFS.h>
+#include <WiFiClientSecure.h>
+#include <time.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
-#include "segredos.h"  // WIFI_NOME, WIFI_SENHA e MQTT_HOST (fora do Git)
+#include "segredos.h"      // WIFI_NOME, WIFI_SENHA e MQTT_HOST (fora do Git)
+#include "certificados.h"  // certificados raiz publicos para o TLS (ETAPA 4)
 
 // Campos opcionais de segredos.h: se nao existirem, valem estes.
 #ifndef MQTT_PORTA
@@ -50,9 +53,6 @@ const int NOTAS[]  = { 523, 659, 784,   0, 784, 659, 880,   0 };
 const int TEMPOS[] = { 150, 150, 220, 100, 150, 150, 300, 600 };
 const int TOTAL_NOTAS = sizeof(NOTAS) / sizeof(NOTAS[0]);
 
-// ETAPA 4: o ID passara a vir do chip (ver iniciarIdentidade), para cada dispenser ser unico.
-// Por enquanto fica "disp01" porque a central e a interface esperam esse nome.
-const char* ID_FIXO = "disp01";
 const int TOTAL_DIVISORIAS = 4;  // igual a TOTAL_DIVISORIAS em src/contrato.ts
 const unsigned long LIMITE_ALARME = 30UL * 60UL * 1000UL;
 
@@ -113,7 +113,7 @@ size_t tamanhoLinha = 0;
 // ---- Modo de funcionamento ----
 enum Modo { MODO_NORMAL, MODO_CONFIG };
 Modo modo = MODO_NORMAL;
-String idDispositivo;   // usado nos topicos MQTT
+String idDispositivo;   // usado nos topicos MQTT, ex.: "disp-a1b2c3" (ETAPA 4)
 String nomeRedeConfig;  // nome do ponto de acesso no modo config, ex.: "Dispenser-a1b2c3"
 
 // ---- Duplo reset (ETAPA 1) ----
@@ -126,8 +126,21 @@ const uint32_t MARCA_RESET = 0xD15FE4A1;  // numero "magico": lixo na memoria nu
 const unsigned long JANELA_RESET = 3000;
 bool janelaReset = false;  // true enquanto um 2o reset ainda levaria ao modo config
 
-WiFiClient rede;
-PubSubClient mqtt(rede);
+// ---- Broker (ETAPA 4) ----
+// Porta 8883 = MQTT com TLS: a conexao vai criptografada e a placa confere o certificado do
+// servidor. Assim ninguem no caminho (Wi-Fi do shopping, por exemplo) le a senha do broker
+// nem se passa por ele. Qualquer outra porta (1883, o broker do PC) = conexao comum.
+const uint16_t PORTA_TLS = 8883;
+bool usarTls = false;
+WiFiClient redeComum;
+BearSSL::WiFiClientSecure redeSegura;
+BearSSL::X509List* raizes = nullptr;  // certificados em que a placa confia (certificados.h)
+bool esperandoRelogio = false;
+// Broker fora do ar: a espera entre tentativas dobra a cada falha (5, 10, 20... ate 60 s).
+// Cada tentativa trava o loop por ate alguns segundos; tentar sem parar picotaria o alarme.
+const unsigned long ESPERA_MQTT_MIN = 5000, ESPERA_MQTT_MAX = 60000;
+unsigned long esperaMqtt = ESPERA_MQTT_MIN;
+PubSubClient mqtt;
 
 String tOnline, tStatus, tEvento, tComando;
 String alarmeId;               // vazio = sem alarme
@@ -201,7 +214,7 @@ const char* erroMqtt(int estado) {
   switch (estado) {
     case -4: return "broker nao respondeu a tempo";
     case -3: return "conexao com o broker perdida";
-    case -2: return "broker inacessivel (IP errado, broker desligado ou firewall)";
+    case -2: return "broker inacessivel (endereco errado, broker desligado, firewall ou TLS recusado)";
     case 4:  return "usuario ou senha recusados";
     case 5:  return "nao autorizado";
     default: return "erro de conexao";
@@ -342,8 +355,21 @@ void verificarWifi() {
   }
 }
 
+// O certificado tem data de validade: sem saber a hora, a placa nao consegue conferi-lo.
+// A hora vem da internet (NTP) logo depois que o Wi-Fi conecta; qualquer data depois de
+// 2023 serve para saber que ela ja chegou (antes disso o relogio marca 1970).
+bool relogioCerto() {
+  return time(nullptr) > 1700000000;
+}
+
 void conectar() {
-  if (!redeConfigurada || WiFi.status() != WL_CONNECTED || millis() - ultimaTentativa < 5000) return;
+  if (!redeConfigurada || WiFi.status() != WL_CONNECTED || millis() - ultimaTentativa < esperaMqtt) return;
+  if (usarTls && !relogioCerto()) {
+    if (!esperandoRelogio) Serial.println("[TLS] acertando o relogio pela internet (NTP)...");
+    esperandoRelogio = true;
+    return;
+  }
+  if (esperandoRelogio) { esperandoRelogio = false; Serial.println("[OK] relogio acertado"); }
   ultimaTentativa = millis();
   String cliente = String("caixa-") + idDispositivo;
   // Usuario e senha vazios = broker sem login (o broker local de hoje).
@@ -352,9 +378,15 @@ void conectar() {
   // Last Will: se a caixa cair, o broker publica "0" sozinho.
   if (!mqtt.connect(cliente.c_str(), usuario, senha, tOnline.c_str(), 1, true, "0")) {
     Serial.printf("[ERRO] MQTT (%d): %s\n", mqtt.state(), erroMqtt(mqtt.state()));
+    char motivo[80];
+    if (usarTls && redeSegura.getLastSSLError(motivo, sizeof motivo))
+      Serial.printf("[ERRO] TLS: %s\n", motivo);  // ex.: certificado de outro nome ou vencido
+    esperaMqtt = min(esperaMqtt * 2, ESPERA_MQTT_MAX);
+    Serial.printf("[MQTT] nova tentativa em %lu s\n", esperaMqtt / 1000);
     return;
   }
-  Serial.println("[OK] MQTT conectado");
+  esperaMqtt = ESPERA_MQTT_MIN;
+  Serial.printf("[OK] MQTT conectado%s\n", usarTls ? " (TLS)" : "");
   mqttEstava = true;
   publicar(tOnline, "1", true);
   if (!mqtt.subscribe(tComando.c_str(), 1)) {
@@ -445,13 +477,14 @@ void atualizarTela() {
 void resumo() {
   if (millis() - ultimoResumo < 10000) return;
   ultimoResumo = millis();
-  Serial.printf("[estado] sensor=%s tampa=%s wifi=%s mqtt=%s alarme=%s lcd=%s\n",
+  Serial.printf("[estado] sensor=%s tampa=%s wifi=%s mqtt=%s alarme=%s lcd=%s ram=%u\n",
                 digitalRead(PIN_SENSOR) == HIGH ? "HIGH" : "LOW",
                 tampaAberta ? "aberta" : "fechada",
                 WiFi.status() == WL_CONNECTED ? "ok" : "nao",
                 mqtt.connected() ? "ok" : "nao",
                 alarmeId.isEmpty() ? "nao" : "sim",
-                lcdOk ? "ok" : "nao");
+                lcdOk ? "ok" : "nao",
+                ESP.getFreeHeap());  // RAM livre: o TLS usa bastante, bom acompanhar
 }
 
 void verificarTampaEsquecida() {
@@ -670,12 +703,14 @@ bool definirBroker(const char* host, int porta, const char* usuario, const char*
 
 // Mostra a config sem revelar senhas: so o tamanho delas.
 void listarConfig() {
+  Serial.printf("[CONFIG] ID deste dispenser: %s (use no DEVICE_ID do .env)\n", idDispositivo.c_str());
   Serial.printf("[CONFIG] origem: %s\n", configDoArquivo ? "/config.json" : "segredos.h (de fabrica)");
   Serial.printf("[CONFIG] %d de %d rede(s):\n", config.totalRedes, MAX_REDES);
   for (int i = 0; i < config.totalRedes; i++)
     Serial.printf("  %d. \"%s\"  (senha: %u caracteres)\n", i + 1, config.redes[i].ssid,
                   (unsigned)strlen(config.redes[i].senha));
-  Serial.printf("[CONFIG] broker: %s:%u  login: %s\n", config.brokerHost, config.brokerPorta,
+  Serial.printf("[CONFIG] broker: %s:%u (%s)  login: %s\n", config.brokerHost, config.brokerPorta,
+                config.brokerPorta == PORTA_TLS ? "TLS" : "sem criptografia",
                 config.brokerUsuario[0] ? config.brokerUsuario : "(sem login)");
 }
 
@@ -687,7 +722,7 @@ void ajudaSerial() {
   Serial.println("  listar                          mostra redes e broker");
   Serial.println("  rede;NOME;SENHA                 adiciona ou atualiza uma rede (SENHA vazia = aberta)");
   Serial.println("  esquecer;NOME                   apaga uma rede");
-  Serial.println("  broker;HOST;PORTA[;USUARIO;SENHA]");
+  Serial.println("  broker;HOST;PORTA[;USUARIO;SENHA]  porta 8883 = TLS (use o dominio, nao o IP)");
   Serial.println("  fabrica                         apaga /config.json e volta ao segredos.h");
   Serial.println("  reiniciar");
 }
@@ -735,11 +770,14 @@ void lerSerial() {
   }
 }
 
-// O numero do chip e diferente em cada ESP8266: serve de "numero de serie".
+// O numero do chip e diferente em cada ESP8266: serve de "numero de serie". Com um broker na
+// nuvem, varios dispensers dividem o mesmo servidor; um ID fixo ("disp01") faria um receber os
+// alarmes do outro. O mesmo sufixo aparece no nome da rede do modo config, para o usuario achar.
 void iniciarIdentidade() {
-  String sufixo = String(ESP.getChipId(), HEX);
-  nomeRedeConfig = "Dispenser-" + sufixo;
-  idDispositivo = ID_FIXO;  // ETAPA 4: idDispositivo = "disp-" + sufixo;
+  char sufixo[7];
+  snprintf(sufixo, sizeof sufixo, "%06x", (unsigned)ESP.getChipId());
+  nomeRedeConfig = String("Dispenser-") + sufixo;
+  idDispositivo = String("disp-") + sufixo;
 }
 
 // ---- Portal de configuracao (ETAPA 3) ----
@@ -843,8 +881,8 @@ void paginaInicial() {
   ultimaAtividade = millis();
   String c;
   c.reserve(3500);
-  c += F("<h1>Configurar dispenser</h1><p class=\"id\">");
-  c += escaparHtml(nomeRedeConfig);
+  c += F("<h1>Configurar dispenser</h1><p class=\"id\">ID: ");
+  c += escaparHtml(idDispositivo);
   c += F("</p><form method=\"post\" action=\"/salvar\">"
          "<label for=\"ssid\">Rede Wi-Fi (2,4 GHz)</label>"
          "<input id=\"ssid\" name=\"ssid\" maxlength=\"32\" autocomplete=\"off\" "
@@ -865,6 +903,8 @@ void paginaInicial() {
          "<input id=\"senha\" name=\"senha\" type=\"password\" maxlength=\"64\">"
          "<label class=\"ver\"><input type=\"checkbox\" onclick=\"mostrar(this)\">mostrar senha</label>"
          "<details><summary>Avançado: servidor MQTT (broker)</summary>"
+         "<p class=\"dica\">Porta 8883 = conexão segura (TLS). Nela, use o nome do servidor "
+         "(ex.: meu.duckdns.org), não o IP: é o nome que o certificado confirma.</p>"
          "<label for=\"host\">Endereço</label><input id=\"host\" name=\"host\" maxlength=\"64\" value=\"");
   c += escaparHtml(config.brokerHost);
   c += F("\"><label for=\"porta\">Porta</label>"
@@ -1009,7 +1049,20 @@ void iniciarModoNormal() {
   tComando = base + "comando";
 
   WiFi.mode(WIFI_STA);  // a busca de rede comeca sozinha no primeiro loop (verificarWifi)
-  rede.setTimeout(1000);  // broker fora do ar não pode travar a caixa
+  usarTls = config.brokerPorta == PORTA_TLS;
+  if (usarTls) {
+    raizes = new BearSSL::X509List(RAIZ_ISRG_X1);
+    raizes->append(RAIZ_ISRG_X2);
+    raizes->append(RAIZ_LE_YE);
+    redeSegura.setTrustAnchors(raizes);
+    // O "aperto de mao" do TLS faz contas pesadas: no ESP8266 leva 1 a 2 s. 1 s seria pouco.
+    redeSegura.setTimeout(5000);
+    configTime(0, 0, "pool.ntp.org", "time.google.com");  // UTC: o fuso nao importa aqui
+    mqtt.setClient(redeSegura);
+  } else {
+    redeComum.setTimeout(1000);  // broker fora do ar não pode travar a caixa
+    mqtt.setClient(redeComum);
+  }
   mqtt.setServer(config.brokerHost, config.brokerPorta);
   mqtt.setSocketTimeout(2);  // padrao 15 s: um broker travado pararia som, LED e sensor
   mqtt.setCallback(aoReceber);
@@ -1019,7 +1072,7 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.println();
-  Serial.println("=== Caixa de remedios v5 ===");
+  Serial.println("=== Caixa de remedios v6 ===");
   Serial.printf("Motivo do ultimo reinicio: %s\n", ESP.getResetReason().c_str());
   bool duploReset = detectarDuploReset();  // o quanto antes: a janela conta a partir do boot
 
@@ -1039,6 +1092,7 @@ void setup() {
   WiFi.persistent(false);
   carregarConfig();
   iniciarIdentidade();
+  Serial.printf("ID deste dispenser: %s\n", idDispositivo.c_str());
 
   // Duplo reset, ou nenhuma rede salva (dispenser novo, recem-tirado da caixa): configurar.
   if (duploReset) iniciarModoConfig();

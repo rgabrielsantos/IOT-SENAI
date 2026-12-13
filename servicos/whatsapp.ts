@@ -9,6 +9,7 @@ import qrcode from 'qrcode-terminal';
 import wweb from 'whatsapp-web.js';
 import { lerAviso, topicos, type StatusWhatsApp } from '../src/contrato';
 import { Despachante, type Enviador } from './avisos';
+import { loginBroker } from './ambiente';
 
 const id = process.env.DEVICE_ID ?? 'disp01';
 const simulado = process.env.WHATSAPP_SIMULADO === '1';
@@ -24,6 +25,7 @@ const marca = join(sessao, 'conectado.txt');
 const t = topicos(id);
 
 const mq = mqtt.connect(process.env.MQTT_URL ?? 'mqtt://localhost:1883', {
+  ...loginBroker(),
   will: { topic: t.whatsapp, payload: Buffer.from('desligado'), qos: 1, retain: true },
 });
 let status: StatusWhatsApp = 'iniciando';

@@ -10,6 +10,12 @@ import type { Estado } from './tipos';
 
 const url = import.meta.env.VITE_MQTT_URL as string | undefined;
 const deviceId = (import.meta.env.VITE_DEVICE_ID as string | undefined) ?? 'disp01';
+// Login do broker na nuvem. Vai parar dentro da página que o navegador baixa: por isso a
+// interface tem um usuário só dela, que dá para trocar sem mexer na placa nem na central.
+const login = {
+  username: (import.meta.env.VITE_MQTT_USUARIO as string | undefined) || undefined,
+  password: (import.meta.env.VITE_MQTT_SENHA as string | undefined) || undefined,
+};
 
 // No modo demonstração a central roda aqui mesmo, com relógio falso que pode ser adiantado.
 let relogio = new Date('2026-12-01T12:05:00').getTime();
@@ -48,7 +54,7 @@ let simulado: Simulado | null = null;
 let tiqueLocal: (() => void) | null = null;
 let conexao: Conexao;
 if (url) {
-  conexao = conexaoMqtt(url, deviceId);
+  conexao = conexaoMqtt(url, deviceId, login);
 } else {
   const sim = transporteSimulado();
   simulado = sim;

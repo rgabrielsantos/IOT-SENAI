@@ -1,10 +1,12 @@
 // Faz o papel da caixa quando a placa não está por perto.
 import mqtt from 'mqtt';
+import { loginBroker } from '../servicos/ambiente';
 import { lerComando, topicos, type EventoMsg } from '../src/contrato';
 
 const id = process.env.DEVICE_ID ?? 'disp01';
 const t = topicos(id);
 const cliente = mqtt.connect(process.env.MQTT_URL ?? 'mqtt://localhost:1883', {
+  ...loginBroker(),
   will: { topic: t.online, payload: Buffer.from('0'), qos: 1, retain: true },
 });
 

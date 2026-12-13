@@ -4,6 +4,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import mqtt from 'mqtt';
+import { loginBroker } from './ambiente';
 import { criarCentral } from '../src/central';
 import { idDoPedido, lerAcao, topicos } from '../src/contrato';
 import { restaurarEstado } from '../src/estado';
@@ -46,6 +47,7 @@ function salvar(e: Estado) {
 }
 
 const app = mqtt.connect(url, {
+  ...loginBroker(),
   reconnectPeriod: 3000,
   will: { topic: t.central, payload: Buffer.from('0'), qos: 1, retain: true },
 });
@@ -55,7 +57,7 @@ const publicarEstado = (e: Estado) => {
 
 const central = criarCentral({
   estado: carregar(),
-  dispositivo: transporteMqtt(url, id),
+  dispositivo: transporteMqtt(url, id, loginBroker()),
   agora: Date.now,
   publicar(e) {
     salvar(e);
