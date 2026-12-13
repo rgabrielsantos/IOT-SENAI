@@ -141,7 +141,8 @@ conhece (`certificados.h`). Configuração do Mosquitto usada (`/etc/mosquitto/c
     certfile /etc/mosquitto/certs/fullchain.pem
     keyfile /etc/mosquitto/certs/privkey.pem
 
-São três usuários (`mosquitto_passwd`), um para cada parte, com acesso só a `dispenser/#` na ACL:
+Cada parte tem o seu usuário (`mosquitto_passwd`), e a ACL dá a cada um só o que o papel precisa
+(veja "Permissões por papel (ACL)" abaixo):
 
 - `dispenser`: a placa. Pelo portal do celular, em **Avançado**: endereço = o **domínio** (não o IP,
   é o nome que o certificado confirma), porta `8883`, usuário e senha. Pela Serial:
@@ -256,7 +257,8 @@ rode a primeira linha **sozinha** e cole a senha (ela não aparece); depois, as 
 
     read -rsp "Senha da conta: " S; echo
     sudo mosquitto_passwd -b /etc/mosquitto/senhas maria "$S"; unset S
-    printf '\nuser maria\ntopic readwrite dispenser/#\n' | sudo tee -a /etc/mosquitto/acl > /dev/null
+    U=maria; D=disp-xxxxxx   # a conta e o ID da caixa que ela pode ver
+    printf '\nuser %s\ntopic read dispenser/%s/estado\ntopic read dispenser/%s/central\ntopic read dispenser/%s/resposta\ntopic write dispenser/%s/acao\n' "$U" "$D" "$D" "$D" "$D" | sudo tee -a /etc/mosquitto/acl > /dev/null
     sudo systemctl reload mosquitto
 
 - **Trocar a senha:** as duas primeiras linhas de novo e o `reload`. Quem estava com a senha antiga
@@ -265,6 +267,23 @@ rode a primeira linha **sozinha** e cole a senha (ela não aparece); depois, as 
   de `/etc/mosquitto/acl` e rode o `reload`.
 - "Lembrar neste aparelho" guarda o login no navegador: sem marcar, ele some ao fechar a aba.
   O botão **Sair** fica no fim da aba Avisos.
+
+### Permissões por papel (ACL)
+
+O arquivo `deploy/mosquitto-acl.exemplo` é a ACL completa: a placa só publica `online`, `status` e
+`evento` e só lê `comando`; a central (com o WhatsApp e o simulador) usa todos os tópicos; cada conta
+do app só lê `estado`, `central` e `resposta` e só publica `acao`, e **só da sua caixa**.
+
+    sudo cp -p /etc/mosquitto/acl /etc/mosquitto/acl.bak
+    sed 's/SEU_DISPOSITIVO/disp-xxxxxx/g; s/SEU_USUARIO/maria/g' deploy/mosquitto-acl.exemplo | sudo tee /etc/mosquitto/acl > /dev/null
+    sudo systemctl reload mosquitto
+
+Para conferir que uma conta do app **não** lê o que não deve (o `wc -c` mostra só o tamanho):
+
+    mosquitto_sub -h SEU_DOMINIO -p 8883 --capath /etc/ssl/certs -u maria -P "$S" -t dispenser/disp-xxxxxx/estado -C 1 -W 5 | wc -c   # chega
+    mosquitto_sub -h SEU_DOMINIO -p 8883 --capath /etc/ssl/certs -u maria -P "$S" -t dispenser/disp-xxxxxx/status -C 1 -W 5 | wc -c   # Timed out, 0
+
+Algo parou depois de mudar a ACL? Volte o backup: `sudo cp -p /etc/mosquitto/acl.bak /etc/mosquitto/acl` e o `reload`.
 
 ## Tópicos MQTT (`src/contrato.ts`)
 
@@ -291,8 +310,9 @@ rode a primeira linha **sozinha** e cole a senha (ela não aparece); depois, as 
   mostra quem deveria receber, não a confirmação de entrega (essa aparece no terminal do serviço).
 - No broker local, qualquer um na rede pode publicar (sem senha) e pedir envios. O serviço só manda
   textos montados por ele, valida o formato e limita a quantidade, mas não confere os números.
-- No broker na nuvem, todos os usuários leem e escrevem em todo `dispenser/#`: uma conta do app
-  conseguiria, por exemplo, se passar pela caixa. Falta separar na ACL o que cada usuário pode fazer.
+- Na ACL, o usuário `dispenser` é o mesmo em todas as placas: uma placa poderia publicar eventos
+  no lugar de outra. E o usuário `central` serve à central, ao WhatsApp e ao simulador, com acesso
+  a tudo. Separar os dois (uma conta por placa, uma para o WhatsApp) fica para depois.
 - Com a central e o WhatsApp no PC, o PC desligado deixa a caixa sem alarme e ninguém é avisado.
   No servidor (seção "Central e WhatsApp na nuvem") isso acaba, mas o servidor vira o ponto único:
   se a EC2 cair, nada toca. A sessão do WhatsApp fica no servidor: quem invadir a máquina manda
