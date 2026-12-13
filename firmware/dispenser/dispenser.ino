@@ -5,10 +5,13 @@
 //
 // Roteiro da configuracao pelo usuario final (cada etapa marcada no codigo com "ETAPA n"):
 //   1. Duplo reset entra no modo configuracao ............................ PRONTO
-//   2. Config (varias redes + broker) salva no LittleFS + ESP8266WiFiMulti . a fazer
+//   2. Config (varias redes + broker) salva no LittleFS ................... PRONTO
 //   3. Portal cativo: a placa vira ponto de acesso e serve a pagina ....... a fazer
 //   4. Broker na nuvem (TLS) e ID gerado pelo chip ........................ a fazer
+//
+// Comandos pelo Monitor Serial (115200, final de linha "Nova linha"); digite "ajuda".
 #include <ESP8266WiFi.h>
+#include <LittleFS.h>  // ja vem com a placa ESP8266: nao precisa instalar
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
 #include <Wire.h>
@@ -52,8 +55,9 @@ const int TOTAL_DIVISORIAS = 4;  // igual a TOTAL_DIVISORIAS em src/contrato.ts
 const unsigned long LIMITE_ALARME = 30UL * 60UL * 1000UL;
 
 // ---- Configuracao (redes e broker) ----
-// Tudo que o usuario final vai poder mudar fica neste struct. Hoje ele e preenchido com
-// segredos.h; na ETAPA 2 so a funcao carregarConfig() muda (passa a ler do LittleFS).
+// Tudo que o usuario final pode mudar fica neste struct. Ele vem do arquivo /config.json,
+// gravado na flash da placa (LittleFS). Sem o arquivo, vale o segredos.h ("de fabrica").
+const char* ARQUIVO_CONFIG = "/config.json";
 const int MAX_REDES = 5;  // a placa tem pouca RAM: poucas redes bastam
 struct Rede {
   char ssid[33];   // o Wi-Fi aceita ate 32 caracteres no nome
@@ -68,6 +72,19 @@ struct Config {
   char brokerSenha[65];
 };
 Config config;
+bool fsOk = false;            // o sistema de arquivos montou?
+bool configDoArquivo = false;  // a config atual veio do /config.json (e nao do segredos.h)?
+
+// ---- Busca de rede ----
+// A placa procura (scan) as redes ao alcance e conecta na salva de sinal mais forte.
+// O scan roda "em segundo plano": o loop continua tocando o alarme e lendo a tampa.
+const unsigned long ESPERA_WIFI = 30000;  // sem conexao por este tempo: procura de novo
+bool buscandoRede = false;  // um scan esta em andamento
+bool buscarAgora = true;    // procurar ja, sem esperar ESPERA_WIFI (boot ou rede nova)
+
+// ---- Comandos pelo Monitor Serial ----
+char linhaSerial[160];
+size_t tamanhoLinha = 0;
 
 // ---- Modo de funcionamento ----
 enum Modo { MODO_NORMAL, MODO_CONFIG };
@@ -227,25 +244,68 @@ void aoReceber(char*, byte* dados, unsigned int tamanho) {
   enviarEvento("alertando", alarmeDivisoria, alarmeId);
 }
 
-// ETAPA 2: trocar por ESP8266WiFiMulti, cadastrando todas as config.redes
-// (ele testa as que estao ao alcance e fica com a de sinal mais forte).
-void iniciarWifi() {
-  WiFi.begin(config.redes[0].ssid, config.redes[0].senha);
+// Por que nao usar a ESP8266WiFiMulti? Ela faz o mesmo, mas o run() dela TRAVA o loop por
+// varios segundos enquanto procura e conecta: o alarme parava de tocar e a tampa nao era lida.
+// Aqui o scan e assincrono: comeca num loop e o resultado e lido num loop seguinte.
+void iniciarBusca() {
+  WiFi.disconnect();     // para a tentativa anterior (o ESP insiste sozinho na ultima rede)
+  WiFi.scanNetworks(true);  // true = assincrono: retorna na hora
+  buscandoRede = true;
+  ultimoWifi = millis();
+  Serial.println("[WIFI] procurando redes salvas...");
 }
 
-// Informa cada mudanca do Wi-Fi e tenta de novo se ficar 30 s sem conexao.
+// O scan terminou? Escolhe, entre as redes salvas que apareceram, a de sinal mais forte.
+void terminarBusca() {
+  int achadas = WiFi.scanComplete();
+  if (achadas == WIFI_SCAN_RUNNING) return;  // ainda procurando: volta no proximo loop
+  buscandoRede = false;
+  ultimoWifi = millis();
+  int melhor = -1;
+  int32_t melhorSinal = -1000;
+  for (int i = 0; i < achadas; i++) {      // achadas < 0 (scan falhou) nao entra no for
+    for (int r = 0; r < config.totalRedes; r++) {
+      if (WiFi.SSID(i) == config.redes[r].ssid && WiFi.RSSI(i) > melhorSinal) {
+        melhor = r;
+        melhorSinal = WiFi.RSSI(i);
+      }
+    }
+  }
+  if (melhor < 0) {
+    // ETAPA 3: depois de algumas buscas sem sucesso, entrar no modo config sozinho.
+    Serial.printf("[ERRO] Wi-Fi: nenhuma das %d rede(s) salva(s) esta ao alcance (%d encontradas). "
+                  "Nova busca em %lu s\n", config.totalRedes, max(achadas, 0), ESPERA_WIFI / 1000);
+    // Mostra entre aspas o que a placa enxerga: ajuda a achar maiuscula ou espaco diferente.
+    for (int i = 0; i < achadas; i++)
+      Serial.printf("  encontrada: \"%s\" (%d dBm)\n", WiFi.SSID(i).c_str(), WiFi.RSSI(i));
+    for (int r = 0; r < config.totalRedes; r++)
+      Serial.printf("  salva:      \"%s\"\n", config.redes[r].ssid);
+  }
+  WiFi.scanDelete();  // libera a RAM da lista de redes
+  if (melhor < 0) return;
+  Serial.printf("[WIFI] conectando em \"%s\" (sinal %d dBm)\n", config.redes[melhor].ssid, melhorSinal);
+  WiFi.begin(config.redes[melhor].ssid, config.redes[melhor].senha);
+}
+
+// Informa cada mudanca do Wi-Fi e procura de novo se ficar ESPERA_WIFI sem conexao.
 void verificarWifi() {
   if (!redeConfigurada) return;
   int estado = WiFi.status();
   if (estado != wifiAnterior) {
     wifiAnterior = estado;
     ultimoWifi = millis();
-    if (estado == WL_CONNECTED) Serial.printf("[OK] Wi-Fi conectado. IP da placa: %s\n", WiFi.localIP().toString().c_str());
-    else Serial.printf("[ERRO] Wi-Fi: %s\n", erroWifi(estado));
-  } else if (estado != WL_CONNECTED && millis() - ultimoWifi > 30000) {
-    ultimoWifi = millis();
-    Serial.printf("[ERRO] Wi-Fi: %s. Tentando de novo...\n", erroWifi(estado));
-    iniciarWifi();
+    if (estado == WL_CONNECTED) Serial.printf("[OK] Wi-Fi conectado em \"%s\". IP da placa: %s\n",
+                                              WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
+    // Logo apos o WiFi.begin() o estado fica "desconectado" por alguns segundos enquanto
+    // negocia com o roteador: isso e normal, nao e erro. So avisa os estados de falha.
+    else if (!buscandoRede && estado != WL_DISCONNECTED && estado != WL_IDLE_STATUS)
+      Serial.printf("[ERRO] Wi-Fi: %s\n", erroWifi(estado));
+  }
+  if (estado == WL_CONNECTED) return;
+  if (buscandoRede) { terminarBusca(); return; }
+  if (buscarAgora || millis() - ultimoWifi > ESPERA_WIFI) {
+    buscarAgora = false;
+    iniciarBusca();
   }
 }
 
@@ -337,6 +397,7 @@ void atualizarTela() {
   } else {
     strcpy(l0, tampaAberta ? "Tampa aberta" : "Caixa Remedios");
     strcpy(l1, !redeConfigurada ? "Wi-Fi nao config"
+               : buscandoRede ? "Procurando rede"
                : WiFi.status() != WL_CONNECTED ? "Sem Wi-Fi"
                : !mqtt.connected() ? "Sem broker" : "Online");
   }
@@ -418,10 +479,13 @@ void fecharJanelaReset() {
   Serial.println("[OK] janela do duplo reset fechada");
 }
 
-/// ---- Configuracao ----
-// ETAPA 2: ler /config.json do LittleFS; se nao existir, voltar com totalRedes = 0.
-// Hoje: copia os valores de segredos.h para o struct.
-void carregarConfig() {
+// ---- Configuracao (ETAPA 2) ----
+// Formato do /config.json:
+//   {"redes":[{"ssid":"Casa","senha":"..."}],
+//    "broker":{"host":"192.168.1.3","porta":1883,"usuario":"","senha":""}}
+
+// Configuracao "de fabrica": a que vem do segredos.h.
+void configDeFabrica() {
   memset(&config, 0, sizeof config);
   if (strcmp(WIFI_NOME, "NOME_DA_REDE") != 0) {
     strlcpy(config.redes[0].ssid, WIFI_NOME, sizeof config.redes[0].ssid);
@@ -432,7 +496,194 @@ void carregarConfig() {
   config.brokerPorta = MQTT_PORTA;
   strlcpy(config.brokerUsuario, MQTT_USUARIO, sizeof config.brokerUsuario);
   strlcpy(config.brokerSenha, MQTT_SENHA, sizeof config.brokerSenha);
+}
+
+// Le o /config.json. Se nao existir (ou estiver estragado), fica a config de fabrica.
+void carregarConfig() {
+  configDeFabrica();
+  configDoArquivo = false;
+  fsOk = LittleFS.begin();  // na 1a vez a flash e formatada sozinha (leva alguns segundos)
+  if (!fsOk) {
+    Serial.println("[ERRO] LittleFS nao montou: usando segredos.h");
+  } else if (!LittleFS.exists(ARQUIVO_CONFIG)) {
+    Serial.println("[CONFIG] sem /config.json: usando segredos.h (configuracao de fabrica)");
+  } else {
+    File arquivo = LittleFS.open(ARQUIVO_CONFIG, "r");
+    JsonDocument doc;
+    DeserializationError erro = deserializeJson(doc, arquivo);
+    arquivo.close();
+    if (erro) {
+      Serial.printf("[ERRO] /config.json invalido (%s): usando segredos.h\n", erro.c_str());
+    } else {
+      memset(&config, 0, sizeof config);
+      for (JsonObject r : doc["redes"].as<JsonArray>()) {
+        const char* ssid = r["ssid"] | "";
+        if (!*ssid || config.totalRedes >= MAX_REDES) continue;
+        Rede& nova = config.redes[config.totalRedes++];
+        strlcpy(nova.ssid, ssid, sizeof nova.ssid);
+        strlcpy(nova.senha, r["senha"] | "", sizeof nova.senha);
+      }
+      JsonObject b = doc["broker"];
+      strlcpy(config.brokerHost, b["host"] | MQTT_HOST, sizeof config.brokerHost);
+      config.brokerPorta = b["porta"] | MQTT_PORTA;
+      strlcpy(config.brokerUsuario, b["usuario"] | "", sizeof config.brokerUsuario);
+      strlcpy(config.brokerSenha, b["senha"] | "", sizeof config.brokerSenha);
+      configDoArquivo = true;
+      Serial.printf("[CONFIG] /config.json: %d rede(s), broker %s:%u\n",
+                    config.totalRedes, config.brokerHost, config.brokerPorta);
+    }
+  }
   redeConfigurada = config.totalRedes > 0;
+}
+
+// Grava o struct no /config.json. O LittleFS foi feito para flash: se a energia cair no
+// meio da gravacao, fica o arquivo antigo inteiro, nunca um pela metade.
+bool salvarConfig() {
+  if (!fsOk) { Serial.println("[ERRO] sem LittleFS: nao da para salvar"); return false; }
+  JsonDocument doc;
+  JsonArray redes = doc["redes"].to<JsonArray>();
+  for (int i = 0; i < config.totalRedes; i++) {
+    JsonObject r = redes.add<JsonObject>();
+    r["ssid"] = config.redes[i].ssid;
+    r["senha"] = config.redes[i].senha;
+  }
+  JsonObject b = doc["broker"].to<JsonObject>();
+  b["host"] = config.brokerHost;
+  b["porta"] = config.brokerPorta;
+  b["usuario"] = config.brokerUsuario;
+  b["senha"] = config.brokerSenha;
+
+  File arquivo = LittleFS.open(ARQUIVO_CONFIG, "w");
+  if (!arquivo) { Serial.println("[ERRO] nao abriu /config.json para gravar"); return false; }
+  size_t gravados = serializeJson(doc, arquivo);
+  arquivo.close();
+  if (gravados == 0) { Serial.println("[ERRO] falha ao gravar /config.json"); return false; }
+  configDoArquivo = true;
+  Serial.printf("[CONFIG] salvo em /config.json (%u bytes)\n", (unsigned)gravados);
+  return true;
+}
+
+int acharRede(const char* ssid) {
+  for (int i = 0; i < config.totalRedes; i++)
+    if (strcmp(config.redes[i].ssid, ssid) == 0) return i;
+  return -1;
+}
+
+// Tira a rede da posicao i e puxa as seguintes uma casa para tras.
+void tirarDaLista(int i) {
+  for (int j = i; j < config.totalRedes - 1; j++) config.redes[j] = config.redes[j + 1];
+  config.totalRedes--;
+}
+
+// Adiciona (ou atualiza a senha de) uma rede. A lista fica da mais antiga para a mais
+// recente: com a lista cheia, a mais antiga sai. O portal da ETAPA 3 vai chamar esta funcao.
+bool adicionarRede(const char* ssid, const char* senha) {
+  size_t tamNome = strlen(ssid), tamSenha = strlen(senha);
+  if (tamNome < 1 || tamNome > 32) { Serial.println("[ERRO] nome da rede precisa ter de 1 a 32 caracteres"); return false; }
+  // Regra do WPA2: 8 a 63 caracteres (ou 64 em hexadecimal). Vazia = rede aberta.
+  if (tamSenha != 0 && (tamSenha < 8 || tamSenha > 64)) {
+    Serial.println("[ERRO] senha do Wi-Fi tem de 8 a 64 caracteres (ou vazia, para rede aberta)");
+    return false;
+  }
+  int existente = acharRede(ssid);
+  if (existente >= 0) tirarDaLista(existente);  // volta no fim da lista, como a mais recente
+  else if (config.totalRedes == MAX_REDES) {
+    Serial.printf("[CONFIG] lista cheia: esquecendo \"%s\", a mais antiga\n", config.redes[0].ssid);
+    tirarDaLista(0);
+  }
+  Rede& nova = config.redes[config.totalRedes++];
+  strlcpy(nova.ssid, ssid, sizeof nova.ssid);
+  strlcpy(nova.senha, senha, sizeof nova.senha);
+  redeConfigurada = true;
+  buscarAgora = true;  // sem Wi-Fi? procura de novo ja, ja pode ser esta
+  Serial.printf("[CONFIG] rede \"%s\" %s\n", ssid, existente >= 0 ? "atualizada" : "adicionada");
+  return salvarConfig();
+}
+
+bool esquecerRede(const char* ssid) {
+  int i = acharRede(ssid);
+  if (i < 0) { Serial.printf("[ERRO] rede \"%s\" nao esta salva\n", ssid); return false; }
+  tirarDaLista(i);
+  redeConfigurada = config.totalRedes > 0;
+  Serial.printf("[CONFIG] rede \"%s\" esquecida\n", ssid);
+  return salvarConfig();
+}
+
+bool definirBroker(const char* host, int porta, const char* usuario, const char* senha) {
+  if (strlen(host) < 1 || strlen(host) > 64) { Serial.println("[ERRO] endereco do broker invalido"); return false; }
+  if (porta < 1 || porta > 65535) { Serial.println("[ERRO] porta precisa ser de 1 a 65535"); return false; }
+  strlcpy(config.brokerHost, host, sizeof config.brokerHost);
+  config.brokerPorta = porta;
+  strlcpy(config.brokerUsuario, usuario, sizeof config.brokerUsuario);
+  strlcpy(config.brokerSenha, senha, sizeof config.brokerSenha);
+  return salvarConfig();
+}
+
+// Mostra a config sem revelar senhas: so o tamanho delas.
+void listarConfig() {
+  Serial.printf("[CONFIG] origem: %s\n", configDoArquivo ? "/config.json" : "segredos.h (de fabrica)");
+  Serial.printf("[CONFIG] %d de %d rede(s):\n", config.totalRedes, MAX_REDES);
+  for (int i = 0; i < config.totalRedes; i++)
+    Serial.printf("  %d. \"%s\"  (senha: %u caracteres)\n", i + 1, config.redes[i].ssid,
+                  (unsigned)strlen(config.redes[i].senha));
+  Serial.printf("[CONFIG] broker: %s:%u  login: %s\n", config.brokerHost, config.brokerPorta,
+                config.brokerUsuario[0] ? config.brokerUsuario : "(sem login)");
+}
+
+// ---- Comandos pelo Monitor Serial ----
+// Servem para testar a ETAPA 2 agora; depois, para consertar a placa sem regravar o codigo.
+// Os campos sao separados por ";" porque nome de rede pode ter espaco.
+void ajudaSerial() {
+  Serial.println("Comandos:");
+  Serial.println("  listar                          mostra redes e broker");
+  Serial.println("  rede;NOME;SENHA                 adiciona ou atualiza uma rede (SENHA vazia = aberta)");
+  Serial.println("  esquecer;NOME                   apaga uma rede");
+  Serial.println("  broker;HOST;PORTA[;USUARIO;SENHA]");
+  Serial.println("  fabrica                         apaga /config.json e volta ao segredos.h");
+  Serial.println("  reiniciar");
+}
+
+// Quebra "a;b;c" em partes, trocando cada ";" por fim de texto. Campo vazio continua contando.
+int dividir(char* texto, char* partes[], int maximo) {
+  int n = 0;
+  partes[n++] = texto;
+  for (char* p = texto; *p && n < maximo; p++)
+    if (*p == ';') { *p = '\0'; partes[n++] = p + 1; }
+  return n;
+}
+
+void executarComando(char* linha) {
+  char* p[5];
+  int n = dividir(linha, p, 5);
+  if (strcmp(p[0], "ajuda") == 0) ajudaSerial();
+  else if (strcmp(p[0], "listar") == 0) listarConfig();
+  else if (strcmp(p[0], "rede") == 0 && n >= 2) adicionarRede(p[1], n >= 3 ? p[2] : "");
+  else if (strcmp(p[0], "esquecer") == 0 && n >= 2) esquecerRede(p[1]);
+  else if (strcmp(p[0], "broker") == 0 && n >= 3) {
+    if (definirBroker(p[1], atoi(p[2]), n >= 4 ? p[3] : "", n >= 5 ? p[4] : ""))
+      Serial.println("[CONFIG] o broker novo vale apos \"reiniciar\"");
+  } else if (strcmp(p[0], "fabrica") == 0) {
+    if (fsOk) LittleFS.remove(ARQUIVO_CONFIG);
+    Serial.println("[CONFIG] /config.json apagado. Reiniciando...");
+    delay(100);
+    ESP.restart();  // reinicio por software: nao conta como duplo reset
+  } else if (strcmp(p[0], "reiniciar") == 0) ESP.restart();
+  else Serial.println("[ERRO] comando desconhecido ou incompleto. Digite \"ajuda\"");
+}
+
+// Junta os caracteres que chegam ate o Enter, sem travar o loop esperando.
+void lerSerial() {
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\r') continue;
+    if (c != '\n') {
+      if (tamanhoLinha < sizeof linhaSerial - 1) linhaSerial[tamanhoLinha++] = c;
+      continue;
+    }
+    linhaSerial[tamanhoLinha] = '\0';
+    tamanhoLinha = 0;
+    if (linhaSerial[0]) executarComando(linhaSerial);
+  }
 }
 
 // O numero do chip e diferente em cada ESP8266: serve de "numero de serie".
@@ -465,10 +716,9 @@ void iniciarModoNormal() {
   tEvento = base + "evento";
   tComando = base + "comando";
 
-  WiFi.mode(WIFI_STA);
-  // ETAPA 3: sem rede salva (ou nenhuma conecta em ~30 s), entrar no modo config sozinho.
-  if (redeConfigurada) iniciarWifi();
-  else Serial.println("[AVISO] Wi-Fi nao preenchido em segredos.h: funcionando so com a tampa");
+  WiFi.mode(WIFI_STA);  // a busca de rede comeca sozinha no primeiro loop (verificarWifi)
+  // ETAPA 3: sem rede salva, entrar no modo config sozinho.
+  if (!redeConfigurada) Serial.println("[AVISO] nenhuma rede salva: funcionando so com a tampa. Digite \"ajuda\"");
   rede.setTimeout(1000);  // broker fora do ar não pode travar a caixa
   mqtt.setServer(config.brokerHost, config.brokerPorta);
   mqtt.setSocketTimeout(2);  // padrao 15 s: um broker travado pararia som, LED e sensor
@@ -479,7 +729,7 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.println();
-  Serial.println("=== Caixa de remedios v3 ===");
+  Serial.println("=== Caixa de remedios v4 ===");
   Serial.printf("Motivo do ultimo reinicio: %s\n", ESP.getResetReason().c_str());
   bool duploReset = detectarDuploReset();  // o quanto antes: a janela conta a partir do boot
 
@@ -533,6 +783,7 @@ void loopNormal() {
 
 void loop() {
   fecharJanelaReset();
+  lerSerial();
   if (modo == MODO_CONFIG) loopConfig();
   else loopNormal();
 }

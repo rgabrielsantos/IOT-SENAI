@@ -83,8 +83,8 @@ Não alimente o módulo reed com 5 V: o DO iria a 5 V em um pino de 3,3 V.
 3. Copiar `firmware/dispenser/segredos.exemplo.h` para `segredos.h` (fica fora do Git), preencher e carregar `dispenser.ino`.
 4. Com a placa gravada, NÃO rode `npm run dispositivo` (os dois usariam o mesmo ID).
 5. Abra o Monitor Serial em 115200. A placa mostra `[OK]`/`[ERRO]` para Wi-Fi e MQTT e,
-   a cada 10 s, uma linha `[estado]` com a leitura do sensor. Sem Wi-Fi preenchido em
-   `segredos.h`, a caixa funciona só com a tampa (LED e som).
+   a cada 10 s, uma linha `[estado]` com a leitura do sensor. Digite `ajuda` no Monitor
+   Serial para ver os comandos (listar, trocar rede, broker...).
 
 Computador e placa precisam estar na mesma rede 2,4 GHz. Redes de escola costumam bloquear
 a conexão entre aparelhos: nesse caso, use o roteador do celular. Libere a porta 1883 no firewall.
