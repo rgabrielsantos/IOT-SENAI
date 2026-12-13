@@ -83,6 +83,8 @@ Não alimente o módulo reed com 5 V: o DO iria a 5 V em um pino de 3,3 V.
    `https://arduino.esp8266.com/stable/package_esp8266com_index.json` e instalar "esp8266".
 2. Placa: "LOLIN(WEMOS) D1 R1". Bibliotecas: PubSubClient e ArduinoJson.
 3. Copiar `firmware/dispenser/segredos.exemplo.h` para `segredos.h` (fica fora do Git), preencher e carregar `dispenser.ino`.
+   O padrão é o broker na nuvem: preencha o domínio (`MQTT_HOST`) e a senha do usuário `dispenser`.
+   Deixe o Wi-Fi vazio: a caixa nova abre o portal e quem instala escolhe a rede pelo celular.
    O `certificados.h` precisa estar na mesma pasta (se levar o código para outra IDE, copie os três arquivos).
 4. No boot a placa mostra o ID dela (`ID deste dispenser: disp-a1b2c3`, vindo do número do chip).
    Coloque esse ID em `DEVICE_ID` e `VITE_DEVICE_ID` no `.env`. O simulador (`npm run dispositivo`)
@@ -93,7 +95,8 @@ Não alimente o módulo reed com 5 V: o DO iria a 5 V em um pino de 3,3 V.
 
 ## Configurar a rede pelo celular
 
-O `segredos.h` é só a configuração "de fábrica". O usuário configura pelo celular:
+O `segredos.h` é só a configuração "de fábrica" (o comando `fabrica` no Monitor Serial volta para ela).
+Com o broker na nuvem preenchido nele, a caixa nova só precisa do Wi-Fi. O usuário configura pelo celular:
 
 1. A caixa entra no **modo configuração** (LCD "Modo config", LED piscando devagar) quando:
    - o botão de reset é apertado **duas vezes em até 3 s**;
