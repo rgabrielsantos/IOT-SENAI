@@ -3,6 +3,7 @@ import mqtt from 'mqtt';
 import type { Central } from './central';
 import { lerResposta, topicos, type AcaoMsg, type Pedido } from './contrato';
 import { lerEstado } from './estado';
+import type { Login } from './transporte';
 import type { Estado } from './tipos';
 
 export interface OuvintesApp {
@@ -20,13 +21,13 @@ const ESPERA_MS = 6000;
 const novoId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 /** Central rodando em outro processo, via MQTT (o navegador usa WebSocket). */
-export function conexaoMqtt(url: string, deviceId: string): Conexao {
+export function conexaoMqtt(url: string, deviceId: string, login: Login = {}): Conexao {
   const t = topicos(deviceId);
   const esperando = new Map<string, (erro: string | null) => void>();
   let cliente: mqtt.MqttClient | null = null;
   return {
     conectar(o) {
-      const c = mqtt.connect(url, { reconnectPeriod: 3000 });
+      const c = mqtt.connect(url, { ...login, reconnectPeriod: 3000 });
       cliente = c;
       c.on('connect', () => c.subscribe([t.estado, t.central, t.resposta], { qos: 1 }));
       c.on('close', () => o.central(false));

@@ -21,12 +21,18 @@ export interface Transporte {
   avisar(a: AvisoMsg): boolean;
 }
 
-export function transporteMqtt(url: string, deviceId: string): Transporte {
+/** Usuário e senha do broker. Vazio = broker sem login (o local, do npm run broker). */
+export interface Login {
+  username?: string;
+  password?: string;
+}
+
+export function transporteMqtt(url: string, deviceId: string, login: Login = {}): Transporte {
   const t = topicos(deviceId);
   let cliente: mqtt.MqttClient;
   return {
     conectar(o) {
-      cliente = mqtt.connect(url, { reconnectPeriod: 3000 });
+      cliente = mqtt.connect(url, { ...login, reconnectPeriod: 3000 });
       cliente.on('connect', () => cliente.subscribe([t.online, t.status, t.evento, t.whatsapp], { qos: 1 }));
       cliente.on('close', () => o.semConexao?.());
       cliente.on('message', (topico, dados) => {
