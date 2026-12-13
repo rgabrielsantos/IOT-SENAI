@@ -86,6 +86,21 @@ Não alimente o módulo reed com 5 V: o DO iria a 5 V em um pino de 3,3 V.
    a cada 10 s, uma linha `[estado]` com a leitura do sensor. Digite `ajuda` no Monitor
    Serial para ver os comandos (listar, trocar rede, broker...).
 
+## Configurar a rede pelo celular
+
+O `segredos.h` é só a configuração "de fábrica". O usuário configura pelo celular:
+
+1. A caixa entra no **modo configuração** (LCD "Modo config", LED piscando devagar) quando:
+   - o botão de reset é apertado **duas vezes em até 3 s**;
+   - não há nenhuma rede salva;
+   - desde que foi ligada, tentou 3 vezes e não conectou (rede fora do alcance ou senha errada).
+2. No celular, conecte na rede `Dispenser-xxxxxx` mostrada no LCD (sem senha). A página abre
+   sozinha; se não abrir, acesse `http://192.168.4.1`.
+3. Escolha a rede, digite a senha e toque em **Salvar e conectar**. A caixa reinicia e conecta.
+
+A caixa guarda até 5 redes (arquivo `/config.json` na flash) e conecta na de sinal mais forte.
+Sem uso por 5 min, o modo configuração termina sozinho e a caixa volta ao normal.
+
 Computador e placa precisam estar na mesma rede 2,4 GHz. Redes de escola costumam bloquear
 a conexão entre aparelhos: nesse caso, use o roteador do celular. Libere a porta 1883 no firewall.
 
@@ -114,6 +129,9 @@ a conexão entre aparelhos: nesse caso, use o roteador do celular. Libere a port
   mostra quem deveria receber, não a confirmação de entrega (essa aparece no terminal do serviço).
 - Qualquer um na rede pode publicar no broker (sem senha) e pedir envios. O serviço só manda
   textos montados por ele, valida o formato e limita a quantidade, mas não confere os números.
+- A rede do modo configuração não tem senha: quem estiver perto enquanto ela está no ar pode
+  trocar a rede da caixa. Ela só existe durante a configuração (no máximo 5 min sem uso).
+- As senhas de Wi-Fi ficam em texto puro na flash da placa.
 - Broker local sem senha e sem TLS. O estado retido (remédios, telefones, histórico) pode ser
   lido por qualquer um na rede, e qualquer um pode mandar pedidos à central. O app valida
   o estado recebido antes de desenhar a tela, e a central valida cada pedido.
