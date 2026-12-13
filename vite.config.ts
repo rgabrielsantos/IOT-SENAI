@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
@@ -10,4 +11,7 @@ export default defineConfig(({ command }) => ({
   // central grava não fazem parte da página: vigiá-los só gera erro e trabalho à toa.
   server: { watch: { ignored: ['**/.wwebjs_auth/**', '**/.wwebjs_cache/**', '**/dados/**'] } },
   envPrefix: command === 'build' ? 'SOMENTE_DEV_' : 'VITE_',
+  // Os testes montam horários como "08:02" no fuso da máquina e conferem as mensagens no
+  // horário da Bahia. Fixando o fuso, passam igual no PC e no servidor (que roda em UTC).
+  test: { env: { TZ: 'America/Bahia' } },
 }));
