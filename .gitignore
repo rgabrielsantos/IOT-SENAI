@@ -11,5 +11,8 @@ firmware/dispenser/segredos.h
 # Dependencias: cada maquina instala as suas com "npm ci" (Windows e Linux usam binarios diferentes)
 node_modules/
 
+# Interface montada no servidor: leva o endereco e a senha do broker dentro da pagina
+dist-servidor/
+
 # Estado salvo pela central: remedios, telefones e historico (dado pessoal de saude)
 dados/

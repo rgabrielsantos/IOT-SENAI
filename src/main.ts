@@ -81,11 +81,11 @@ const faixa = document.querySelector<HTMLElement>('#faixa')!;
 function pintar() {
   faixa.hidden = centralOnline;
   faixa.textContent = estado
-    ? 'Central desligada: os dados abaixo podem estar desatualizados. Rode npm run central.'
+    ? 'Central desligada: os dados abaixo podem estar desatualizados.'
     : 'Conectando à central...';
   app.innerHTML = estado
     ? desenhar(tela, estado, agora(), { confirmando, adicionando, editando, demo: !url, diaSelecionado })
-    : '<div class="cartao cinza">Aguardando os dados da central (npm run central).</div>';
+    : '<div class="cartao cinza">Aguardando os dados da central...</div>';
   nav.innerHTML = ([['inicio', 'Início'], ['divisorias', 'Divisórias'], ['avisos', 'Avisos'], ['historico', 'Histórico']] as const)
     .map(([id, nome]) => `<button data-tela="${id}" class="${tela === id ? 'ativo' : ''}">${icones[id]}${nome}</button>`).join('');
   const horaDemo = demo.querySelector('span');

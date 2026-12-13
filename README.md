@@ -207,9 +207,44 @@ conectado" no celular que envia os avisos). Quando aparecer `[OK] WhatsApp conec
 **Atualizar** depois de um merge na `main`:
 
     cd ~/IOT-SENAI && git pull && npm ci && sudo systemctl restart dispenser-central dispenser-whatsapp
+    npm run build:servidor && sudo cp -r dist-servidor/. /var/www/dispenser/   # se a interface estiver no servidor
 
 Os serviços rodam com `TZ=America/Bahia`: a central calcula os horários pelo relógio local, e o
 servidor fica em UTC. Em outro fuso, troque nas duas `.service`.
+
+## Interface no celular (nginx)
+
+O mesmo servidor entrega a interface em `https://SEU_DOMINIO`: abre no celular de qualquer rede,
+com o PC desligado, e dá para "Adicionar à tela inicial". A página leva o login do broker (usuário
+`interface`), por isso o nginx pede usuário e senha antes de entregá-la.
+
+**1.** No Security Group da EC2, libere a porta **443** (HTTPS) para Anywhere.
+
+**2.** Instale o nginx e tire o site padrão dele (ele ocupa a porta 80, que o certbot usa para renovar o certificado):
+
+    sudo apt-get install -y nginx apache2-utils
+    sudo rm /etc/nginx/sites-enabled/default
+
+**3.** Acrescente a parte da interface no `.env` do servidor e monte a página:
+
+    read -rsp "Senha do interface: " SI; echo
+    printf 'VITE_MQTT_URL=wss://SEU_DOMINIO:8884\nVITE_DEVICE_ID=disp-xxxxxx\nVITE_MQTT_USUARIO=interface\nVITE_MQTT_SENHA=%s\n' "$SI" >> .env; unset SI
+    npm run build:servidor
+    sudo mkdir -p /var/www/dispenser && sudo cp -r dist-servidor/. /var/www/dispenser/
+
+**4.** Crie o login da página (pede a senha duas vezes; `-c` só no primeiro usuário) e ligue o site:
+
+    sudo htpasswd -c /etc/nginx/dispenser.senhas maria
+    sudo chown root:www-data /etc/nginx/dispenser.senhas && sudo chmod 640 /etc/nginx/dispenser.senhas
+    sed 's/SEU_DOMINIO/meu-dominio.duckdns.org/g' deploy/nginx-dispenser.conf | sudo tee /etc/nginx/sites-available/dispenser > /dev/null
+    sudo ln -sf /etc/nginx/sites-available/dispenser /etc/nginx/sites-enabled/dispenser
+    sudo nginx -t && sudo systemctl reload nginx
+
+**5.** Faça o nginx recarregar quando o certificado for renovado, e confira a renovação:
+
+    printf '#!/bin/sh\nsystemctl reload nginx\n' | sudo tee /etc/letsencrypt/renewal-hooks/deploy/nginx.sh > /dev/null
+    sudo chmod +x /etc/letsencrypt/renewal-hooks/deploy/nginx.sh
+    sudo certbot renew --dry-run
 
 ## Tópicos MQTT (`src/contrato.ts`)
 
@@ -243,6 +278,8 @@ servidor fica em UTC. Em outro fuso, troque nas duas `.service`.
   No servidor (seção "Central e WhatsApp na nuvem") isso acaba, mas o servidor vira o ponto único:
   se a EC2 cair, nada toca. A sessão do WhatsApp fica no servidor: quem invadir a máquina manda
   mensagens pelo número (use um chip de teste).
+- A interface no servidor usa um login simples do nginx (auth_basic), sem limite de tentativas: use
+  uma senha longa. Quem tiver essa senha vê remédios e telefones e pode pedir ações.
 - A rede do modo configuração não tem senha: quem estiver perto enquanto ela está no ar pode
   trocar a rede da caixa. Ela só existe durante a configuração (no máximo 5 min sem uso).
 - As senhas de Wi-Fi ficam em texto puro na flash da placa.
