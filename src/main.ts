@@ -4,18 +4,17 @@ import { conexaoLocal, conexaoMqtt, type Conexao } from './conexao';
 import type { Pedido } from './contrato';
 import { icones } from './icones';
 import * as r from './regras';
-import { desenhar, type Tela } from './telas';
+import { comoLogin, guardarMotivo, lerSessao, limparSessao, pegarMotivo, salvarSessao, testarLogin, type Sessao } from './login';
+import { desenhar, telaLogin, type Tela } from './telas';
 import { transporteSimulado, type Simulado } from './transporte';
 import type { Estado } from './tipos';
 
 const url = import.meta.env.VITE_MQTT_URL as string | undefined;
 const deviceId = (import.meta.env.VITE_DEVICE_ID as string | undefined) ?? 'disp01';
-// Login do broker na nuvem. Vai parar dentro da página que o navegador baixa: por isso a
-// interface tem um usuário só dela, que dá para trocar sem mexer na placa nem na central.
-const login = {
-  username: (import.meta.env.VITE_MQTT_USUARIO as string | undefined) || undefined,
-  password: (import.meta.env.VITE_MQTT_SENHA as string | undefined) || undefined,
-};
+// Com servidor (url), toda tela pede login antes: o usuário e a senha são uma conta do broker.
+// No modo demonstração (sem url) não há login: nada sai do navegador.
+let sessao: Sessao | null = url ? lerSessao() : null;
+let erroLogin: string | null = pegarMotivo();
 
 // No modo demonstração a central roda aqui mesmo, com relógio falso que pode ser adiantado.
 let relogio = new Date('2026-12-01T12:05:00').getTime();
@@ -52,18 +51,7 @@ function exemplo(): Estado {
 
 let simulado: Simulado | null = null;
 let tiqueLocal: (() => void) | null = null;
-let conexao: Conexao;
-if (url) {
-  conexao = conexaoMqtt(url, deviceId, login);
-} else {
-  const sim = transporteSimulado();
-  simulado = sim;
-  conexao = conexaoLocal((publicar) => {
-    const c = criarCentral({ estado: exemplo(), dispositivo: sim, agora, publicar });
-    tiqueLocal = c.tique;
-    return c;
-  });
-}
+let conexao: Conexao | null = null; // null = ainda na tela de login
 
 let estado: Estado | null = null; // sempre a última cópia publicada pela central
 let centralOnline = false;
@@ -78,13 +66,22 @@ const nav = document.querySelector<HTMLElement>('#nav')!;
 const demo = document.querySelector<HTMLElement>('#demo')!;
 const faixa = document.querySelector<HTMLElement>('#faixa')!;
 
+/** Sem login, só a tela de login existe: nada de menu, faixa ou dados. */
+const naTelaDeLogin = () => !!url && !conexao;
+
 function pintar() {
+  nav.hidden = naTelaDeLogin();
+  if (naTelaDeLogin()) {
+    faixa.hidden = true;
+    app.innerHTML = telaLogin(erroLogin);
+    return;
+  }
   faixa.hidden = centralOnline;
   faixa.textContent = estado
     ? 'Central desligada: os dados abaixo podem estar desatualizados.'
     : 'Conectando à central...';
   app.innerHTML = estado
-    ? desenhar(tela, estado, agora(), { confirmando, adicionando, editando, demo: !url, diaSelecionado })
+    ? desenhar(tela, estado, agora(), { confirmando, adicionando, editando, demo: !url, diaSelecionado, usuario: sessao?.usuario ?? null })
     : '<div class="cartao cinza">Aguardando os dados da central...</div>';
   nav.innerHTML = ([['inicio', 'Início'], ['divisorias', 'Divisórias'], ['avisos', 'Avisos'], ['historico', 'Histórico']] as const)
     .map(([id, nome]) => `<button data-tela="${id}" class="${tela === id ? 'ativo' : ''}">${icones[id]}${nome}</button>`).join('');
@@ -94,6 +91,7 @@ function pintar() {
 
 /** Redesenha, menos enquanto a pessoa digita em um formulário. */
 function atualizar() {
+  if (naTelaDeLogin()) return; // não apagar o que a pessoa está digitando no login
   const digitando = (tela === 'avisos' && adicionando) || (tela === 'divisorias' && editando !== null);
   if (!digitando) pintar();
 }
@@ -115,6 +113,7 @@ function mostrarErro(texto: string) {
 
 /** Pede à central; se ela recusar, mostra o motivo e redesenha (desfaz o clique na tela). */
 async function pedir(p: Pedido): Promise<boolean> {
+  if (!conexao) return false;
   const erro = await conexao.pedir(p);
   if (erro) { mostrarErro(erro); pintar(); }
   return !erro;
@@ -132,6 +131,16 @@ nav.addEventListener('click', (ev) => {
 
 app.addEventListener('click', (ev) => {
   const alvo = ev.target as HTMLElement;
+  const ver = alvo.closest<HTMLButtonElement>('[data-ver-senha]');
+  if (ver) {
+    const campo = ver.parentElement!.querySelector('input')!;
+    const mostrando = campo.type === 'text';
+    campo.type = mostrando ? 'password' : 'text';
+    ver.textContent = mostrando ? 'Mostrar' : 'Esconder';
+    ver.setAttribute('aria-label', mostrando ? 'Mostrar senha' : 'Esconder senha');
+    return;
+  }
+  if (alvo.closest('[data-sair]')) { sair(null); return; }
   if (alvo.closest('[data-adicionar]')) { adicionando = true; pintar(); return; }
   const editar = alvo.closest<HTMLElement>('[data-editar]');
   if (editar) { editando = Number(editar.dataset.editar); pintar(); return; }
@@ -168,12 +177,38 @@ app.addEventListener('change', (ev) => {
 
 app.addEventListener('submit', (ev) => {
   ev.preventDefault();
-  if (!estado) return;
   const form = ev.target as HTMLFormElement;
   const f = new FormData(form);
   const campo = (n: string) => String(f.get(n) ?? '').trim();
   const salvar = form.querySelector<HTMLButtonElement>('button.principal')!;
   const ocupado = (sim: boolean) => { salvar.disabled = sim; };
+
+  if (form.id === 'login' && url) {
+    const s: Sessao = { usuario: campo('usuario'), senha: String(f.get('senha') ?? '') }; // senha sem trim
+    const aviso = form.querySelector<HTMLElement>('#erro-login')!;
+    const mostrar = (erro: string | null) => { aviso.hidden = !erro; aviso.textContent = erro ?? ''; };
+    if (!s.usuario || !s.senha) { mostrar('Preencha o usuário e a senha.'); return; }
+    mostrar(null);
+    ocupado(true);
+    salvar.textContent = 'Entrando...';
+    void testarLogin(url, s).then((erro) => {
+      if (erro) {
+        ocupado(false);
+        salvar.textContent = 'Entrar';
+        mostrar(erro);
+        form.querySelector<HTMLInputElement>('[name=senha]')?.select();
+        return;
+      }
+      salvarSessao(s, f.get('lembrar') === 'on');
+      sessao = s;
+      erroLogin = null;
+      iniciar(conexaoMqtt(url, deviceId, comoLogin(s)));
+      pintar();
+    });
+    return;
+  }
+
+  if (!estado || !conexao) return;
 
   if (form.id === 'cadastro') {
     const dados = {
@@ -207,6 +242,35 @@ app.addEventListener('submit', (ev) => {
   });
 });
 
+/** Liga a conexão e passa a receber o estado da central. */
+function iniciar(c: Conexao) {
+  conexao = c;
+  c.conectar({
+    estado: (e) => { estado = e; atualizar(); },
+    central: (online) => { centralOnline = online; atualizar(); },
+    recusado: () => sair('Sua senha mudou ou a conta foi removida. Entre de novo.'),
+  });
+}
+
+/** Sai da conta. Recarregar a página apaga da memória o estado (remédios, telefones). */
+function sair(motivo: string | null) {
+  limparSessao();
+  guardarMotivo(motivo);
+  location.reload();
+}
+
+if (!url) {
+  const sim = transporteSimulado();
+  simulado = sim;
+  iniciar(conexaoLocal((publicar) => {
+    const c = criarCentral({ estado: exemplo(), dispositivo: sim, agora, publicar });
+    tiqueLocal = c.tique;
+    return c;
+  }));
+} else if (sessao) {
+  iniciar(conexaoMqtt(url, deviceId, comoLogin(sessao)));
+}
+
 if (simulado) {
   const sim = simulado;
   demo.hidden = false;
@@ -219,11 +283,6 @@ if (simulado) {
     if (acao === 'zerar') location.reload();
   });
 }
-
-conexao.conectar({
-  estado: (e) => { estado = e; atualizar(); },
-  central: (online) => { centralOnline = online; atualizar(); },
-});
 // A central publica o que muda; o relógio da tela (próxima dose, demo) anda por aqui.
 setInterval(() => {
   if (!url) { relogio += 15_000; tiqueLocal?.(); }

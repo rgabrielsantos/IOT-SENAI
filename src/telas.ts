@@ -12,6 +12,7 @@ export interface Interface {
   editando: number | null; // divisória com o formulário de cadastro aberto
   demo: boolean;
   diaSelecionado: string | null; // dia aberto no painel da semana (null = hoje)
+  usuario?: string | null; // conta que entrou (null = modo demonstração, sem login)
 }
 
 // Tudo que vem do usuário passa por aqui antes de virar HTML.
@@ -189,7 +190,31 @@ function whatsapp(e: Estado, demo: boolean): string {
     <small>${texto}</small>${fila ? `<br>${fila}` : ''}</div>`;
 }
 
-function avisos(e: Estado, adicionando: boolean, demo: boolean): string {
+/** Cartão com a conta que entrou e o botão de sair (só fora do modo demonstração). */
+function conta(usuario: string | null | undefined): string {
+  if (!usuario) return '';
+  return `<h2>Conta</h2><div class="cartao"><div class="topo"><span class="meio"><small>Conectado como</small><br><b>${esc(usuario)}</b></span>
+    <button class="botao-sair" data-sair>Sair</button></div></div>`;
+}
+
+/** Tela de login: aparece antes de qualquer outra quando o app usa o servidor. */
+export function telaLogin(erro: string | null): string {
+  return `<section class="login">
+    <div class="marca"><span class="logo">${icones.pilula}</span><h1>Dispenser</h1>
+      <small>Entre com a sua conta para ver os remédios e os avisos.</small></div>
+    <form id="login" class="cartao painel" novalidate>
+      <label>Usuário<input name="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+      <label>Senha<span class="campo-senha"><input name="senha" type="password" autocomplete="current-password" required>
+        <button type="button" data-ver-senha aria-label="Mostrar senha">Mostrar</button></span></label>
+      <label class="marcar"><input type="checkbox" name="lembrar">Lembrar neste aparelho</label>
+      <p id="erro-login" class="selo erro" role="alert" ${erro ? '' : 'hidden'}>${esc(erro ?? '')}</p>
+      <button class="principal">Entrar</button>
+    </form>
+    <small class="centro">Não tem conta? Peça a quem instalou a caixa.</small>
+  </section>`;
+}
+
+function avisos(e: Estado, adicionando: boolean, demo: boolean, usuario?: string | null): string {
   return `<h1>Avisos</h1>${whatsapp(e, demo)}<h2>Acompanhantes</h2><div class="cartao">${e.pessoas.map((p) =>
       `<div class="item"><span class="avatar">${esc(p.nome[0] ?? '')}</span><span class="meio"><b>${esc(p.nome)}</b><small>${esc(p.papel)} · ${esc(p.telefone)}</small>
        ${p.proprietario ? '' : `<label class="marcar"><input type="checkbox" data-privado="${esc(p.id)}" ${p.privado ? 'checked' : ''}>Esconder o nome do remédio</label>`}</span>
@@ -202,7 +227,8 @@ function avisos(e: Estado, adicionando: boolean, demo: boolean): string {
     ${EVENTOS.map(([id, nome, desc]) => `<tr><td><b>${nome}</b><br><small>${desc}</small></td>${(['proprietario', 'parentes'] as const).map((q) =>
       id === 'lembrete' && q === 'parentes' ? '<td><small>—</small></td>'
         : `<td><input type="checkbox" aria-label="${nome}: ${q}" data-regra="${id}:${q}" ${e.regras[id][q] ? 'checked' : ''}></td>`).join('')}</tr>`).join('')}
-    </table><p><small>"Esconder o nome do remédio": o acompanhante recebe "a dose das 08:00" no lugar do nome. O nome do remédio é dado de saúde.</small></p></div>`;
+    </table><p><small>"Esconder o nome do remédio": o acompanhante recebe "a dose das 08:00" no lugar do nome. O nome do remédio é dado de saúde.</small></p></div>
+    ${conta(usuario)}`;
 }
 
 const ICONES: Record<Registro['tipo'], [string, string]> = {
@@ -221,6 +247,6 @@ function historico(e: Estado): string {
 export function desenhar(tela: Tela, e: Estado, agora: number, ui: Interface): string {
   if (tela === 'inicio') return inicio(e, agora, ui.confirmando, ui.diaSelecionado);
   if (tela === 'divisorias') return divisorias(e, ui.editando);
-  if (tela === 'avisos') return avisos(e, ui.adicionando, ui.demo);
+  if (tela === 'avisos') return avisos(e, ui.adicionando, ui.demo, ui.usuario);
   return historico(e);
 }
