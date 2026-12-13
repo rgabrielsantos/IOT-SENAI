@@ -4,7 +4,8 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 
 // O build gera um único index.html, que abre com dois cliques (modo demonstração).
 // O dist/ vai para o Git, por isso o build NUNCA lê as variáveis VITE_ do .env: senão o
-// endereço e a senha do broker iriam parar no GitHub. Só o "npm run dev" usa o .env.
+// endereço do broker iria parar no GitHub. Só o "npm run dev" usa o .env.
+// Senha não entra em build nenhum: o usuário e a senha são digitados na tela de login.
 // Exceção: "npm run build:servidor" (modo "servidor") é feito no servidor que publica a
 // interface. Ele lê o .env e grava em dist-servidor/, que fica fora do Git.
 export default defineConfig(({ command, mode }) => ({

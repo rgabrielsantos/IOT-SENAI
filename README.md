@@ -102,6 +102,8 @@ O `segredos.h` é só a configuração "de fábrica". O usuário configura pelo 
 2. No celular, conecte na rede `Dispenser-xxxxxx` mostrada no LCD (sem senha). A página abre
    sozinha; se não abrir, acesse `http://192.168.4.1`.
 3. Escolha a rede, digite a senha e toque em **Salvar e conectar**. A caixa reinicia e conecta.
+   Com o broker na nuvem, a página "Salvo!" mostra o botão **Abrir o app** e o endereço: quando o
+   celular voltar para a internet (a rede da caixa não tem internet), ele abre a tela de login do app.
 
 A caixa guarda até 5 redes (arquivo `/config.json` na flash) e conecta na de sinal mais forte.
 Sem uso por 5 min, o modo configuração termina sozinho e a caixa volta ao normal.
@@ -144,8 +146,9 @@ São três usuários (`mosquitto_passwd`), um para cada parte, com acesso só a 
   `broker;meu-dominio.duckdns.org;8883;dispenser;SENHA`.
 - `central`: a central, o serviço de WhatsApp e o simulador, no `.env`:
   `MQTT_URL=mqtts://meu-dominio.duckdns.org:8883`, `MQTT_USUARIO` e `MQTT_SENHA`.
-- `interface`: o navegador, no `.env`: `VITE_MQTT_URL=wss://meu-dominio.duckdns.org:8884`,
-  `VITE_MQTT_USUARIO` e `VITE_MQTT_SENHA`. Essa senha vai dentro da página, por isso o usuário é separado.
+- Uma conta para cada pessoa que usa o app (ex.: `maria`): é o usuário e a senha da **tela de login**.
+  Veja "Contas do app" abaixo. O `.env` da interface só tem `VITE_MQTT_URL=wss://meu-dominio.duckdns.org:8884`
+  e `VITE_DEVICE_ID`: a página não leva senha nenhuma.
 
 Na porta 8883 a placa acerta o relógio pela internet (NTP) e confere o certificado antes de
 mandar a senha. Se falhar, o Monitor Serial mostra `[ERRO] TLS: ...` com o motivo. O aperto de
@@ -215,27 +218,25 @@ servidor fica em UTC. Em outro fuso, troque nas duas `.service`.
 ## Interface no celular (nginx)
 
 O mesmo servidor entrega a interface em `https://SEU_DOMINIO`: abre no celular de qualquer rede,
-com o PC desligado, e dá para "Adicionar à tela inicial". A página leva o login do broker (usuário
-`interface`), por isso o nginx pede usuário e senha antes de entregá-la.
+com o PC desligado, e dá para "Adicionar à tela inicial". A página não leva senha: cada pessoa entra
+na **tela de login** do app com a sua conta do broker (veja "Contas do app"). Sem login, nenhuma tela
+mostra dados.
 
 **1.** No Security Group da EC2, libere a porta **443** (HTTPS) para Anywhere.
 
 **2.** Instale o nginx e tire o site padrão dele (ele ocupa a porta 80, que o certbot usa para renovar o certificado):
 
-    sudo apt-get install -y nginx apache2-utils
+    sudo apt-get install -y nginx
     sudo rm /etc/nginx/sites-enabled/default
 
 **3.** Acrescente a parte da interface no `.env` do servidor e monte a página:
 
-    read -rsp "Senha do interface: " SI; echo
-    printf 'VITE_MQTT_URL=wss://SEU_DOMINIO:8884\nVITE_DEVICE_ID=disp-xxxxxx\nVITE_MQTT_USUARIO=interface\nVITE_MQTT_SENHA=%s\n' "$SI" >> .env; unset SI
+    printf 'VITE_MQTT_URL=wss://SEU_DOMINIO:8884\nVITE_DEVICE_ID=disp-xxxxxx\n' >> .env
     npm run build:servidor
     sudo mkdir -p /var/www/dispenser && sudo cp -r dist-servidor/. /var/www/dispenser/
 
-**4.** Crie o login da página (pede a senha duas vezes; `-c` só no primeiro usuário) e ligue o site:
+**4.** Ligue o site:
 
-    sudo htpasswd -c /etc/nginx/dispenser.senhas maria
-    sudo chown root:www-data /etc/nginx/dispenser.senhas && sudo chmod 640 /etc/nginx/dispenser.senhas
     sed 's/SEU_DOMINIO/meu-dominio.duckdns.org/g' deploy/nginx-dispenser.conf | sudo tee /etc/nginx/sites-available/dispenser > /dev/null
     sudo ln -sf /etc/nginx/sites-available/dispenser /etc/nginx/sites-enabled/dispenser
     sudo nginx -t && sudo systemctl reload nginx
@@ -245,6 +246,23 @@ com o PC desligado, e dá para "Adicionar à tela inicial". A página leva o log
     printf '#!/bin/sh\nsystemctl reload nginx\n' | sudo tee /etc/letsencrypt/renewal-hooks/deploy/nginx.sh > /dev/null
     sudo chmod +x /etc/letsencrypt/renewal-hooks/deploy/nginx.sh
     sudo certbot renew --dry-run
+
+### Contas do app (tela de login)
+
+Cada pessoa tem a sua conta no Mosquitto: é o usuário e a senha da tela de login. Para criar,
+rode a primeira linha **sozinha** e cole a senha (ela não aparece); depois, as outras:
+
+    read -rsp "Senha da conta: " S; echo
+    sudo mosquitto_passwd -b /etc/mosquitto/senhas maria "$S"; unset S
+    printf '\nuser maria\ntopic readwrite dispenser/#\n' | sudo tee -a /etc/mosquitto/acl > /dev/null
+    sudo systemctl reload mosquitto
+
+- **Trocar a senha:** as duas primeiras linhas de novo e o `reload`. Quem estava com a senha antiga
+  salva volta para a tela de login, com o aviso "Sua senha mudou".
+- **Remover:** `sudo mosquitto_passwd -D /etc/mosquitto/senhas maria`, apague o bloco `user maria`
+  de `/etc/mosquitto/acl` e rode o `reload`.
+- "Lembrar neste aparelho" guarda o login no navegador: sem marcar, ele some ao fechar a aba.
+  O botão **Sair** fica no fim da aba Avisos.
 
 ## Tópicos MQTT (`src/contrato.ts`)
 
@@ -271,15 +289,14 @@ com o PC desligado, e dá para "Adicionar à tela inicial". A página leva o log
   mostra quem deveria receber, não a confirmação de entrega (essa aparece no terminal do serviço).
 - No broker local, qualquer um na rede pode publicar (sem senha) e pedir envios. O serviço só manda
   textos montados por ele, valida o formato e limita a quantidade, mas não confere os números.
-- No broker na nuvem, os três usuários leem e escrevem em todo `dispenser/#`. Quem abrir a página
-  da interface consegue tirar dela a senha do usuário `interface` e, com ela, ler o estado e pedir
-  ações. Falta separar na ACL o que cada usuário pode fazer.
+- No broker na nuvem, todos os usuários leem e escrevem em todo `dispenser/#`: uma conta do app
+  conseguiria, por exemplo, se passar pela caixa. Falta separar na ACL o que cada usuário pode fazer.
 - Com a central e o WhatsApp no PC, o PC desligado deixa a caixa sem alarme e ninguém é avisado.
   No servidor (seção "Central e WhatsApp na nuvem") isso acaba, mas o servidor vira o ponto único:
   se a EC2 cair, nada toca. A sessão do WhatsApp fica no servidor: quem invadir a máquina manda
   mensagens pelo número (use um chip de teste).
-- A interface no servidor usa um login simples do nginx (auth_basic), sem limite de tentativas: use
-  uma senha longa. Quem tiver essa senha vê remédios e telefones e pode pedir ações.
+- O login do app é a conta do broker, e o Mosquitto não limita tentativas: use senhas longas.
+  "Lembrar neste aparelho" guarda a senha no navegador: não marque em aparelho de outra pessoa.
 - A rede do modo configuração não tem senha: quem estiver perto enquanto ela está no ar pode
   trocar a rede da caixa. Ela só existe durante a configuração (no máximo 5 min sem uso).
 - As senhas de Wi-Fi ficam em texto puro na flash da placa.
