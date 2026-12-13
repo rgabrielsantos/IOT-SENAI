@@ -845,8 +845,9 @@ input{width:100%;padding:12px;font-size:1em;border:1px solid #c5ccd6;border-radi
 background:#fff;border:1px solid #c5ccd6;border-radius:8px;font-size:1em;text-align:left}
 .redes small{color:#667}button,.botao{cursor:pointer}
 .principal{width:100%;margin-top:24px;padding:14px;font-size:1.1em;font-weight:600;color:#fff;
-background:#0f766e;border:0;border-radius:12px}a.principal{display:block;text-align:center;text-decoration:none}
-.endereco{text-align:center;word-break:break-all;color:#445;margin-top:10px}
+background:#0f766e;border:0;border-radius:12px}
+.endereco{text-align:center;font-weight:600;color:#0f766e;background:#e6f4f1;border-color:#e6f4f1}
+ol{padding-left:20px}li{margin:6px 0}
 .sec,.botao{display:inline-block;padding:8px 14px;background:#fff;color:#1d2430;border:1px solid #c5ccd6;
 border-radius:8px;font-size:.95em;text-decoration:none}
 .salva{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #dde}
@@ -971,17 +972,23 @@ void salvarPortal() {
     : String("O dispenser vai reiniciar com as novas configurações.");
   String c = "<h1>Salvo!</h1><p>" + escaparHtml(texto) + "</p>";
   // Com o broker na nuvem (porta TLS, nome de dominio), o app mora no mesmo endereco.
-  // O celular so alcanca o app depois de sair desta rede (aqui nao ha internet):
-  // por isso o botao vem com o endereco escrito, para digitar se o link nao abrir.
+  // Esta pagina abre na janela de "login na rede" do celular: ela nao abre links fora,
+  // fica presa a rede da placa (sem internet) e fecha quando a placa reinicia.
+  // Link nao funciona aqui: o jeito certo e copiar o endereco e abrir no navegador depois.
   if (config.brokerPorta == PORTA_TLS && config.brokerHost[0]) {
-    String app = "https://" + escaparHtml(config.brokerHost) + "/";
-    c += F("<h2>Próximo passo: entrar no app</h2><p class=\"dica\">Quando o celular voltar para a "
-           "internet (Wi-Fi de casa ou 4G), abra o app e entre com o seu usuário e senha.</p>"
-           "<a class=\"principal\" target=\"_blank\" rel=\"noopener\" href=\"");
+    String app = "https://" + escaparHtml(config.brokerHost);
+    c += F("<h2>Próximo passo: entrar no app</h2><ol>"
+           "<li>Toque em <b>Copiar endereço</b>.</li>"
+           "<li>Espere o celular voltar para a internet (Wi-Fi de casa ou 4G). Esta janela fecha sozinha.</li>"
+           "<li>Abra o navegador (Chrome ou Safari), cole o endereço e entre com o seu usuário e senha.</li>"
+           "</ol><input id=\"app\" class=\"endereco\" readonly value=\"");
     c += app;
-    c += F("\">Abrir o app</a><p class=\"endereco\">");
-    c += app;
-    c += F("</p>");
+    c += F("\"><button type=\"button\" class=\"principal\" onclick=\"copiar(this)\">Copiar endereço</button>"
+           "<p class=\"dica\">Dica: no navegador, use \"Adicionar à tela inicial\" para não precisar do endereço de novo.</p>"
+           "<script>function copiar(b){var i=document.getElementById('app'),ok=false;"
+           "i.focus();i.select();i.setSelectionRange(0,i.value.length);"
+           "try{ok=document.execCommand('copy')}catch(e){}"
+           "b.textContent=ok?'Copiado!':'Toque e segure o endereço para copiar'}</script>");
   }
   enviarPagina(c);
   reiniciarEm = millis() + 3000;  // da tempo da resposta chegar ao celular antes de reiniciar

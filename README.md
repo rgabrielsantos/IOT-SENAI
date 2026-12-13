@@ -102,8 +102,10 @@ O `segredos.h` é só a configuração "de fábrica". O usuário configura pelo 
 2. No celular, conecte na rede `Dispenser-xxxxxx` mostrada no LCD (sem senha). A página abre
    sozinha; se não abrir, acesse `http://192.168.4.1`.
 3. Escolha a rede, digite a senha e toque em **Salvar e conectar**. A caixa reinicia e conecta.
-   Com o broker na nuvem, a página "Salvo!" mostra o botão **Abrir o app** e o endereço: quando o
-   celular voltar para a internet (a rede da caixa não tem internet), ele abre a tela de login do app.
+   Com o broker na nuvem, a página "Salvo!" mostra o endereço do app e o botão **Copiar endereço**.
+   Ela abre na janela de "login na rede" do celular, que não abre links, fica presa à rede da caixa
+   (sem internet) e fecha quando a caixa reinicia. Por isso: copie, espere a internet voltar e cole
+   no navegador. Ali aparece a tela de login do app.
 
 A caixa guarda até 5 redes (arquivo `/config.json` na flash) e conecta na de sinal mais forte.
 Sem uso por 5 min, o modo configuração termina sozinho e a caixa volta ao normal.
