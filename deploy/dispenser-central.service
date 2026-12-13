@@ -1,0 +1,25 @@
+# Central do dispenser rodando 24 h no servidor (ex.: AWS EC2 com Ubuntu).
+# Instalar: sudo cp deploy/*.service /etc/systemd/system/ && sudo systemctl daemon-reload
+# Ligar:    sudo systemctl enable --now dispenser-central
+# Ver log:  journalctl -u dispenser-central -f
+[Unit]
+Description=Dispenser - central (regras, alarmes e estado)
+After=network-online.target mosquitto.service
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/IOT-SENAI
+# A central calcula "08:00" e "hoje" pelo relogio local. Servidores rodam em UTC:
+# sem esta linha, todos os alarmes tocariam 3 horas antes.
+Environment=TZ=America/Bahia
+# O resto da configuracao (broker, usuario, senha, ID da caixa) vem do .env da pasta.
+ExecStart=/usr/bin/node node_modules/tsx/dist/cli.mjs servicos/central.ts
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

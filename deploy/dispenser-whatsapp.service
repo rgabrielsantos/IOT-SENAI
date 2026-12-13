@@ -1,0 +1,26 @@
+# Servico de WhatsApp do dispenser rodando 24 h no servidor.
+# Antes de ligar, faca o primeiro login (QR code) rodando no terminal:
+#   WHATSAPP_SEM_SANDBOX=1 TZ=America/Bahia npm run whatsapp
+# Ligar:    sudo systemctl enable --now dispenser-whatsapp
+# Ver log:  journalctl -u dispenser-whatsapp -f
+[Unit]
+Description=Dispenser - avisos por WhatsApp
+After=network-online.target mosquitto.service
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/IOT-SENAI
+Environment=TZ=America/Bahia
+# O Ubuntu bloqueia o sandbox do Chrome para usuarios comuns; o servico so abre o WhatsApp Web.
+Environment=WHATSAPP_SEM_SANDBOX=1
+ExecStart=/usr/bin/node node_modules/tsx/dist/cli.mjs servicos/whatsapp.ts
+Restart=always
+# O Chrome demora a fechar e a abrir: espera um pouco mais antes de tentar de novo.
+RestartSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
