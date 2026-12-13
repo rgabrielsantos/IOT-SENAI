@@ -53,9 +53,6 @@ const int NOTAS[]  = { 523, 659, 784,   0, 784, 659, 880,   0 };
 const int TEMPOS[] = { 150, 150, 220, 100, 150, 150, 300, 600 };
 const int TOTAL_NOTAS = sizeof(NOTAS) / sizeof(NOTAS[0]);
 
-// ETAPA 4: o ID passara a vir do chip (ver iniciarIdentidade), para cada dispenser ser unico.
-// Por enquanto fica "disp01" porque a central e a interface esperam esse nome.
-const char* ID_FIXO = "disp01";
 const int TOTAL_DIVISORIAS = 4;  // igual a TOTAL_DIVISORIAS em src/contrato.ts
 const unsigned long LIMITE_ALARME = 30UL * 60UL * 1000UL;
 
@@ -116,7 +113,7 @@ size_t tamanhoLinha = 0;
 // ---- Modo de funcionamento ----
 enum Modo { MODO_NORMAL, MODO_CONFIG };
 Modo modo = MODO_NORMAL;
-String idDispositivo;   // usado nos topicos MQTT
+String idDispositivo;   // usado nos topicos MQTT, ex.: "disp-a1b2c3" (ETAPA 4)
 String nomeRedeConfig;  // nome do ponto de acesso no modo config, ex.: "Dispenser-a1b2c3"
 
 // ---- Duplo reset (ETAPA 1) ----
@@ -706,6 +703,7 @@ bool definirBroker(const char* host, int porta, const char* usuario, const char*
 
 // Mostra a config sem revelar senhas: so o tamanho delas.
 void listarConfig() {
+  Serial.printf("[CONFIG] ID deste dispenser: %s (use no DEVICE_ID do .env)\n", idDispositivo.c_str());
   Serial.printf("[CONFIG] origem: %s\n", configDoArquivo ? "/config.json" : "segredos.h (de fabrica)");
   Serial.printf("[CONFIG] %d de %d rede(s):\n", config.totalRedes, MAX_REDES);
   for (int i = 0; i < config.totalRedes; i++)
@@ -772,11 +770,14 @@ void lerSerial() {
   }
 }
 
-// O numero do chip e diferente em cada ESP8266: serve de "numero de serie".
+// O numero do chip e diferente em cada ESP8266: serve de "numero de serie". Com um broker na
+// nuvem, varios dispensers dividem o mesmo servidor; um ID fixo ("disp01") faria um receber os
+// alarmes do outro. O mesmo sufixo aparece no nome da rede do modo config, para o usuario achar.
 void iniciarIdentidade() {
-  String sufixo = String(ESP.getChipId(), HEX);
-  nomeRedeConfig = "Dispenser-" + sufixo;
-  idDispositivo = ID_FIXO;  // ETAPA 4: idDispositivo = "disp-" + sufixo;
+  char sufixo[7];
+  snprintf(sufixo, sizeof sufixo, "%06x", (unsigned)ESP.getChipId());
+  nomeRedeConfig = String("Dispenser-") + sufixo;
+  idDispositivo = String("disp-") + sufixo;
 }
 
 // ---- Portal de configuracao (ETAPA 3) ----
@@ -880,8 +881,8 @@ void paginaInicial() {
   ultimaAtividade = millis();
   String c;
   c.reserve(3500);
-  c += F("<h1>Configurar dispenser</h1><p class=\"id\">");
-  c += escaparHtml(nomeRedeConfig);
+  c += F("<h1>Configurar dispenser</h1><p class=\"id\">ID: ");
+  c += escaparHtml(idDispositivo);
   c += F("</p><form method=\"post\" action=\"/salvar\">"
          "<label for=\"ssid\">Rede Wi-Fi (2,4 GHz)</label>"
          "<input id=\"ssid\" name=\"ssid\" maxlength=\"32\" autocomplete=\"off\" "
@@ -1091,6 +1092,7 @@ void setup() {
   WiFi.persistent(false);
   carregarConfig();
   iniciarIdentidade();
+  Serial.printf("ID deste dispenser: %s\n", idDispositivo.c_str());
 
   // Duplo reset, ou nenhuma rede salva (dispenser novo, recem-tirado da caixa): configurar.
   if (duploReset) iniciarModoConfig();
