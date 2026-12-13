@@ -6,5 +6,8 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 // endereço e a senha do broker iriam parar no GitHub. Só o "npm run dev" usa o .env.
 export default defineConfig(({ command }) => ({
   plugins: [viteSingleFile()],
+  // A sessão do WhatsApp (o Chrome tranca esses arquivos: EBUSY no Windows) e o estado que a
+  // central grava não fazem parte da página: vigiá-los só gera erro e trabalho à toa.
+  server: { watch: { ignored: ['**/.wwebjs_auth/**', '**/.wwebjs_cache/**', '**/dados/**'] } },
   envPrefix: command === 'build' ? 'SOMENTE_DEV_' : 'VITE_',
 }));
