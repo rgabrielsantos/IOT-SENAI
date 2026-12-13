@@ -14,6 +14,9 @@ WorkingDirectory=/home/ubuntu/IOT-SENAI
 Environment=TZ=America/Bahia
 # O Ubuntu bloqueia o sandbox do Chrome para usuarios comuns; o servico so abre o WhatsApp Web.
 Environment=WHATSAPP_SEM_SANDBOX=1
+# Numa maquina pequena (t3.micro, 1 GB) o WhatsApp Web leva mais de 2 min para carregar.
+# Com a espera padrao (120 s) o servico desistia antes e reiniciava sem parar.
+Environment=WHATSAPP_TIMEOUT_MS=300000
 ExecStart=/usr/bin/node node_modules/tsx/dist/cli.mjs servicos/whatsapp.ts
 Restart=always
 # O Chrome demora a fechar e a abrir: espera um pouco mais antes de tentar de novo.
