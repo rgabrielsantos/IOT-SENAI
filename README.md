@@ -81,7 +81,10 @@ Não alimente o módulo reed com 5 V: o DO iria a 5 V em um pino de 3,3 V.
    `https://arduino.esp8266.com/stable/package_esp8266com_index.json` e instalar "esp8266".
 2. Placa: "LOLIN(WEMOS) D1 R1". Bibliotecas: PubSubClient e ArduinoJson.
 3. Copiar `firmware/dispenser/segredos.exemplo.h` para `segredos.h` (fica fora do Git), preencher e carregar `dispenser.ino`.
-4. Com a placa gravada, NÃO rode `npm run dispositivo` (os dois usariam o mesmo ID).
+   O `certificados.h` precisa estar na mesma pasta (se levar o código para outra IDE, copie os três arquivos).
+4. No boot a placa mostra o ID dela (`ID deste dispenser: disp-a1b2c3`, vindo do número do chip).
+   Coloque esse ID em `DEVICE_ID` e `VITE_DEVICE_ID` no `.env`. O simulador (`npm run dispositivo`)
+   usa `disp01`: não rode os dois com o mesmo ID.
 5. Abra o Monitor Serial em 115200. A placa mostra `[OK]`/`[ERRO]` para Wi-Fi e MQTT e,
    a cada 10 s, uma linha `[estado]` com a leitura do sensor. Digite `ajuda` no Monitor
    Serial para ver os comandos (listar, trocar rede, broker...).
@@ -103,6 +106,51 @@ Sem uso por 5 min, o modo configuração termina sozinho e a caixa volta ao norm
 
 Computador e placa precisam estar na mesma rede 2,4 GHz. Redes de escola costumam bloquear
 a conexão entre aparelhos: nesse caso, use o roteador do celular. Libere a porta 1883 no firewall.
+Com o broker na nuvem (abaixo), nada disso é necessário: a caixa funciona em qualquer rede com internet.
+
+## Broker na nuvem (TLS)
+
+Com o broker no PC, a caixa só funciona na mesma rede do computador. Com um broker na internet,
+ela funciona em qualquer Wi-Fi. O projeto foi testado com Mosquitto numa máquina na nuvem
+(ex.: AWS EC2) e um domínio gratuito do DuckDNS:
+
+| Porta | Uso |
+|---|---|
+| 8883 | MQTT com TLS: placa, central, WhatsApp e simulador |
+| 8884 | WebSocket com TLS: interface no navegador |
+
+O certificado precisa ser do Let's Encrypt (`certbot`), porque são as raízes dele que a placa
+conhece (`certificados.h`). Configuração do Mosquitto usada (`/etc/mosquitto/conf.d/dispenser.conf`):
+
+    allow_anonymous false
+    password_file /etc/mosquitto/senhas
+    acl_file /etc/mosquitto/acl
+
+    listener 8883
+    certfile /etc/mosquitto/certs/fullchain.pem
+    keyfile /etc/mosquitto/certs/privkey.pem
+
+    listener 8884
+    protocol websockets
+    certfile /etc/mosquitto/certs/fullchain.pem
+    keyfile /etc/mosquitto/certs/privkey.pem
+
+São três usuários (`mosquitto_passwd`), um para cada parte, com acesso só a `dispenser/#` na ACL:
+
+- `dispenser`: a placa. Pelo portal do celular, em **Avançado**: endereço = o **domínio** (não o IP,
+  é o nome que o certificado confirma), porta `8883`, usuário e senha. Pela Serial:
+  `broker;meu-dominio.duckdns.org;8883;dispenser;SENHA`.
+- `central`: a central, o serviço de WhatsApp e o simulador, no `.env`:
+  `MQTT_URL=mqtts://meu-dominio.duckdns.org:8883`, `MQTT_USUARIO` e `MQTT_SENHA`.
+- `interface`: o navegador, no `.env`: `VITE_MQTT_URL=wss://meu-dominio.duckdns.org:8884`,
+  `VITE_MQTT_USUARIO` e `VITE_MQTT_SENHA`. Essa senha vai dentro da página, por isso o usuário é separado.
+
+Na porta 8883 a placa acerta o relógio pela internet (NTP) e confere o certificado antes de
+mandar a senha. Se falhar, o Monitor Serial mostra `[ERRO] TLS: ...` com o motivo. O aperto de
+mão do TLS leva de 1 a 2 s no ESP8266; com "CPU Frequency: 160 MHz" (menu Ferramentas) fica mais rápido.
+
+O `npm run build` ignora o `.env` de propósito: o `dist/` vai para o Git e não pode levar a senha.
+Para usar a interface com o broker, rode `npm run dev`.
 
 ## Tópicos MQTT (`src/contrato.ts`)
 
@@ -127,8 +175,13 @@ a conexão entre aparelhos: nesse caso, use o roteador do celular. Libere a port
 - O alarme parte da central: com a central desligada, a caixa não toca.
 - Os avisos por WhatsApp partem da central: com ela desligada, nada é enviado. "Avisou" no histórico
   mostra quem deveria receber, não a confirmação de entrega (essa aparece no terminal do serviço).
-- Qualquer um na rede pode publicar no broker (sem senha) e pedir envios. O serviço só manda
+- No broker local, qualquer um na rede pode publicar (sem senha) e pedir envios. O serviço só manda
   textos montados por ele, valida o formato e limita a quantidade, mas não confere os números.
+- No broker na nuvem, os três usuários leem e escrevem em todo `dispenser/#`. Quem abrir a página
+  da interface consegue tirar dela a senha do usuário `interface` e, com ela, ler o estado e pedir
+  ações. Falta separar na ACL o que cada usuário pode fazer.
+- Mesmo com o broker na nuvem, a central e o serviço de WhatsApp rodam no PC: com o PC desligado,
+  a caixa não toca e ninguém é avisado.
 - A rede do modo configuração não tem senha: quem estiver perto enquanto ela está no ar pode
   trocar a rede da caixa. Ela só existe durante a configuração (no máximo 5 min sem uso).
 - As senhas de Wi-Fi ficam em texto puro na flash da placa.
