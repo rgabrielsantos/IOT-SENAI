@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:servidor": "vite build --mode servidor",
     "test": "vitest run",
     "broker": "tsx simulador/broker.ts",
     "dispositivo": "tsx simulador/dispositivo.ts",
