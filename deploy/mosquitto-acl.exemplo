@@ -1,0 +1,23 @@
+# ACL do Mosquitto (/etc/mosquitto/acl): cada usuario pode so o que o seu papel precisa.
+# Troque SEU_DISPOSITIVO pelo ID da caixa (ex.: disp-a1b2c3) e SEU_USUARIO pela conta do app.
+# Passo a passo: secao "Permissoes por papel (ACL)" do README.
+# Depois de mudar: sudo systemctl reload mosquitto (o arquivo fica mosquitto:mosquitto, 600).
+
+# Placa: publica o que a caixa sente e recebe o alarme. Nao le o estado (remedios, telefones).
+user dispenser
+topic write dispenser/+/online
+topic write dispenser/+/status
+topic write dispenser/+/evento
+topic read dispenser/+/comando
+
+# Central, servico de WhatsApp e simulador (mesmo usuario): precisam de todos os topicos.
+user central
+topic readwrite dispenser/#
+
+# App: uma conta por pessoa, presa a UMA caixa. So le o estado e pede acoes a central:
+# nao manda comando para a caixa, nao finge eventos e nao le os avisos de WhatsApp.
+user SEU_USUARIO
+topic read dispenser/SEU_DISPOSITIVO/estado
+topic read dispenser/SEU_DISPOSITIVO/central
+topic read dispenser/SEU_DISPOSITIVO/resposta
+topic write dispenser/SEU_DISPOSITIVO/acao
