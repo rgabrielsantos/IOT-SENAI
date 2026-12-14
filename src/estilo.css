@@ -21,14 +21,25 @@ button:disabled { opacity: .6; cursor: default; }
 .selo { padding: 3px 12px; border-radius: 99px; font-size: 14px; font-weight: 700; white-space: nowrap; }
 .ok { background: #dcfce7; color: #15803d; } .info { background: #dbeafe; color: #1d4ed8; }
 .alerta { background: #fef3c7; color: #b45309; } .erro { background: #fee2e2; color: #b91c1c; }
-.direita { text-align: right; margin-bottom: 10px; }
-.tres { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.tres div { background: var(--fundo); border-radius: 12px; padding: 10px; display: grid; }
+/* Estado da caixa: uma linha quando está tudo certo; cartão colorido com a dica quando não está */
+.caixa { display: flex; gap: 10px; align-items: center; margin: 4px 0 14px; padding: 10px 14px; border-radius: 16px; }
+.caixa.ok { background: none; padding: 0 2px; color: var(--cinza); }
+.caixa span { display: grid; gap: 2px; }
+.caixa small { color: inherit; }
+.caixa i { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: normal 800 13px/1 system-ui, sans-serif; color: #fff; }
+.caixa.ok i { background: #15803d; }
+.caixa.ok b { color: #15803d; }
+.caixa.alerta i { background: #b45309; }
+.caixa.erro i { background: #b91c1c; }
 .proxima { background: var(--verde); color: #fff; }
 .proxima small { color: #e6f4f1; }
 .proxima .linha { display: flex; gap: 12px; align-items: center; margin: 8px 0 12px; }
 .proxima .hora { font-size: 40px; font-weight: 800; }
 .proxima button { background: #fff; color: var(--verde); font-weight: 700; border-radius: 12px; padding: 10px 30px; }
+/* Desligado (caixa sem conexão, sem estoque): contorno branco em vez de apagado, para continuar legível */
+.proxima button:disabled { opacity: 1; background: none; color: #fff; box-shadow: inset 0 0 0 2px rgb(255 255 255 / .6); }
+.proxima.vazia { display: grid; gap: 4px; }
+.proxima.vazia b { font-size: 18px; }
 .barra { height: 7px; border-radius: 9px; background: var(--linha); overflow: hidden; margin: 8px 0; }
 .barra i { display: block; height: 100%; background: var(--verde); }
 .barra.baixa i { background: #d97706; }
@@ -89,15 +100,10 @@ label input { color: var(--tinta); }
 .pontos i.prevista { border: 2px solid #64748b; }
 .legenda { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin: 2px 0 4px; font-size: 14px; color: var(--cinza); }
 .legenda span { display: inline-flex; align-items: center; gap: 5px; }
-.detalhe-dia h2 { font-size: 17px; margin: 14px 0 10px; }
+.detalhe-dia h2 { font-size: 17px; margin: 16px 0 8px; }
 .dia-historico { font-size: 16px; color: var(--cinza); margin: 18px 4px 8px; }
 h1 + .dia-historico { margin-top: 0; }
-.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.kpi { display: grid; gap: 2px; padding: 12px; border-radius: 16px; background: #f5f7fb; }
-.kpi b { font-size: 24px; line-height: 1.1; }
-.kpi small { font-size: 14px; }
-.kpi.principal-kpi { background: #e9f6f2; }
-.kpi.principal-kpi b { color: var(--verde); font-size: 30px; }
+.resumo { font-weight: 700; color: var(--verde-escuro); margin: -4px 0 2px; }
 .doses { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
 .dose { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 16px; background: #fafbfb; }
 .dose .meio { flex: 1; display: grid; min-width: 0; }
