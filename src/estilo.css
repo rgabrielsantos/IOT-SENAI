@@ -70,7 +70,6 @@ nav button.ativo { color: var(--verde); font-weight: 700; }
 #demo button { border: 1px solid #475569; border-radius: 8px; padding: 4px 8px; }
 label { display: grid; gap: 4px; font-size: 14px; color: var(--cinza); }
 label input { color: var(--tinta); }
-.dois { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .aviso { display: flex; gap: 10px; align-items: center; background: var(--verde-claro); border-radius: 12px; padding: 10px; }
 .vaga { border: 2px dashed var(--linha); background: transparent; }
 .grade .principal { padding: 8px; margin-top: 6px; }
@@ -120,8 +119,8 @@ h1 + .dia-historico { margin-top: 0; }
 .dias-semana legend { font-size: 14px; color: var(--cinza); margin-bottom: 4px; }
 .dias-semana label { display: block; cursor: pointer; }
 .dias-semana input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.dias-semana span { display: grid; place-items: center; height: 38px; border-radius: 12px; background: #f1f4f6; color: var(--cinza); font-weight: 700; transition: background .15s; }
-.dias-semana input:checked + span { background: #d3eee7; color: var(--verde-escuro); }
+.dias-semana span { display: grid; place-items: center; height: 44px; font-size: 15px; border-radius: 12px; background: #f1f4f6; color: var(--cinza); font-weight: 700; transition: background .15s; }
+.dias-semana input:checked + span { background: #d3eee7; color: var(--verde-escuro); box-shadow: inset 0 0 0 2px var(--verde); } /* contorno: marcado não depende só da cor */
 .dias-semana input:focus-visible + span { outline: 2px solid var(--verde); outline-offset: 2px; }
 .dias-txt { font-size: 14px; }
 /* Tela de login: mesmo visual do app (verde, cartões arredondados) */
