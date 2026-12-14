@@ -61,7 +61,7 @@ export function conexaoMqtt(url: string, deviceId: string, login: Login = {}): C
       return new Promise((resolver) => {
         const tempo = setTimeout(() => {
           esperando.delete(id);
-          resolver('A central não respondeu. Ela está rodando (npm run central)?');
+          resolver('A central não respondeu. Tente de novo em instantes.');
         }, ESPERA_MS);
         esperando.set(id, (erro) => { clearTimeout(tempo); resolver(erro); });
         cliente!.publish(t.acao, JSON.stringify({ ...p, id }), { qos: 1 });

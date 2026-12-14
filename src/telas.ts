@@ -182,8 +182,9 @@ function whatsapp(e: Estado, demo: boolean): string {
     ? ['Demonstração', 'info', 'Nenhuma mensagem é enviada no modo demonstração.']
     : e.whatsapp === 'conectado' ? ['Conectado', 'ok', 'Os avisos abaixo são enviados por WhatsApp.']
     : e.whatsapp === 'iniciando' ? ['Conectando', 'info', 'O serviço está abrindo o WhatsApp. Os avisos ficam na fila até lá.']
-    : e.whatsapp === 'aguardando_qr' ? ['Aguardando QR', 'alerta', 'Escaneie o QR code no terminal do serviço (WhatsApp › Aparelhos conectados).']
-    : ['Desligado', 'erro', 'Rode <b>npm run whatsapp</b> no computador para enviar os avisos.'];
+    // Quem lê é a família, não quem instalou: nada de terminal ou comando. O que fazer, em português.
+    : e.whatsapp === 'aguardando_qr' ? ['Precisa reconectar', 'alerta', 'O WhatsApp que envia os avisos foi desconectado. Avise quem instalou a caixa para conectar de novo. Enquanto isso, os avisos ficam guardados.']
+    : ['Fora do ar', 'erro', 'O envio por WhatsApp está parado. Os avisos ficam guardados por até 6 horas e saem assim que ele voltar.'];
   const fila = !demo && e.saida.length
     ? `<small>${e.saida.length} ${e.saida.length === 1 ? 'aviso aguardando' : 'avisos aguardando'} envio</small>` : '';
   return `<div class="cartao"><div class="topo"><b>WhatsApp</b><span class="selo ${cor}">${selo}</span></div>
