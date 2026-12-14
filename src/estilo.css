@@ -43,6 +43,9 @@ button:disabled { opacity: .6; cursor: default; }
 .barra { height: 7px; border-radius: 9px; background: var(--linha); overflow: hidden; margin: 8px 0; }
 .barra i { display: block; height: 100%; background: var(--verde); }
 .barra.baixa i { background: #d97706; }
+.dura { font-size: 15px; color: var(--verde-escuro); }
+.dura.baixa { color: #b45309; }
+.grade .topo { min-height: 28px; }
 .item { display: flex; gap: 12px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--linha); }
 .item:last-child { border: 0; }
 .item .meio { flex: 1; display: grid; }

@@ -1,4 +1,4 @@
-import { agendaDe, agruparPorDia, somarDias, type DiaAgenda, type Situacao } from './agenda';
+import { agendaDe, agruparPorDia, duracaoDoEstoque, somarDias, type DiaAgenda, type Situacao } from './agenda';
 import { icones } from './icones';
 import { TOTAL_DIVISORIAS } from './contrato';
 import { bloqueioDeAlerta, descreverDias, ehAntecipada, ESTOQUE_BAIXO, horarioDaDose, TODOS_OS_DIAS, TOLERANCIA_MIN, tomaNoDia } from './regras';
@@ -207,12 +207,15 @@ function divisorias(e: Estado, editando: number | null): string {
         <small>Sem remédio cadastrado</small>
         <button class="principal" data-editar="${numero}">+ Cadastrar</button></div>`;
     }
+    // Selo só quando há o que fazer (o mesmo limite do aviso de estoque no WhatsApp); com estoque bom,
+    // a linha "Dá até..." já responde a pergunta que importa: quando comprar mais.
     const baixo = d.quantidade < ESTOQUE_BAIXO;
-    const [texto, cor] = d.quantidade === 0 ? ['Vazia', 'erro'] : baixo ? ['Baixo', 'alerta'] : ['Cheia', 'ok'];
-    return `<div class="cartao"><div class="topo"><span class="num">${d.numero}</span><span class="selo ${cor}">${texto}</span></div>
+    const selo = d.quantidade === 0 ? '<span class="selo erro">Vazia</span>' : baixo ? '<span class="selo alerta">Acabando</span>' : '';
+    return `<div class="cartao"><div class="topo"><span class="num">${d.numero}</span>${selo}</div>
       <b>${esc(d.remedio)}</b><small>${esc(d.dosagem)}</small><b>◷ ${esc(d.horario)}</b><small class="dias-txt">${descreverDias(d.dias)}</small>
       <div class="barra ${baixo ? 'baixa' : ''}"><i style="width:${(d.quantidade / d.capacidade) * 100}%"></i></div>
-      <small>${d.quantidade} de ${d.capacidade} comprimidos</small>
+      <small>${plural(d.quantidade, 'comprimido', 'comprimidos')}</small>
+      <b class="dura${baixo ? ' baixa' : ''}">${duracaoDoEstoque(e, d)}</b>
       <button class="editar" data-editar="${d.numero}" aria-label="Editar divisória ${d.numero}">Editar</button></div>`;
   }).join('')}</div>`;
 }
