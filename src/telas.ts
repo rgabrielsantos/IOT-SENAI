@@ -1,4 +1,4 @@
-import { agendaDe, type DiaAgenda, type Situacao } from './agenda';
+import { agendaDe, agruparPorDia, type DiaAgenda, type Situacao } from './agenda';
 import { icones } from './icones';
 import { TOTAL_DIVISORIAS } from './contrato';
 import { bloqueioDeAlerta, descreverDias, ehAntecipada, ESTOQUE_BAIXO, horarioDaDose, TODOS_OS_DIAS, TOLERANCIA_MIN, tomaNoDia } from './regras';
@@ -236,18 +236,22 @@ const ICONES: Record<Registro['tipo'], [string, string]> = {
   tomada: ['✓', 'ok'], estoque: ['⚠', 'alerta'], perdida: ['!', 'erro'], offline: ['⚠', 'erro'],
 };
 
-function historico(e: Estado): string {
-  if (!e.historico.length) return '<h1>Histórico</h1><div class="cartao cinza">Nenhum registro ainda.</div>';
-  return `<h1>Histórico</h1><div class="cartao">${e.historico.map((r) => {
-    const [icone, cor] = ICONES[r.tipo];
-    return `<div class="item"><span class="avatar ${cor}">${icone}</span><span class="meio"><b>${esc(r.titulo)}</b><small>${esc(r.detalhe)}</small>
+function registro(r: Registro): string {
+  const [icone, cor] = ICONES[r.tipo];
+  return `<div class="item"><span class="avatar ${cor}">${icone}</span><span class="meio"><b>${esc(r.titulo)}</b><small>${esc(r.detalhe)}</small>
       <small style="color:var(--verde)">Avisou: ${esc(r.avisados.join(', ') || 'ninguém')}</small></span><small>${hhmm(r.em)}</small></div>`;
-  }).join('')}</div>`;
+}
+
+// Um cartão por dia, com o nome do dia em cima: sem isso, "08:00" de hoje e de anteontem ficam iguais.
+function historico(e: Estado, agora: number): string {
+  if (!e.historico.length) return '<h1>Histórico</h1><div class="cartao cinza">Nenhum registro ainda.</div>';
+  return `<h1>Histórico</h1>${agruparPorDia(e.historico, agora).map((g) =>
+    `<h2 class="dia-historico">${g.titulo}</h2><div class="cartao">${g.registros.map(registro).join('')}</div>`).join('')}`;
 }
 
 export function desenhar(tela: Tela, e: Estado, agora: number, ui: Interface): string {
   if (tela === 'inicio') return inicio(e, agora, ui.confirmando, ui.diaSelecionado);
   if (tela === 'divisorias') return divisorias(e, ui.editando);
   if (tela === 'avisos') return avisos(e, ui.adicionando, ui.demo, ui.usuario);
-  return historico(e);
+  return historico(e, agora);
 }
