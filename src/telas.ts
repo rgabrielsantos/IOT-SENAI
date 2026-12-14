@@ -85,7 +85,7 @@ function semana(e: Estado, selecionado: string | null): string {
     </div></div>`;
 }
 
-function inicio(e: Estado, agora: number, confirmando: number | null, diaSelecionado: string | null): string {
+function inicio(e: Estado, agora: number, confirmando: number | null, diaSelecionado: string | null, usuario: string | null): string {
   const dono = e.pessoas.find((p) => p.proprietario)!;
   const d = e.dispositivo;
   const ordenadas = [...e.divisorias].sort((a, b) => a.horario.localeCompare(b.horario));
@@ -109,7 +109,7 @@ function inicio(e: Estado, agora: number, confirmando: number | null, diaSelecio
     </div>`;
   }
 
-  return `<div class="topo"><div><small>${data.toUpperCase()}</small><h1>Olá, ${esc(dono.nome)}</h1></div><span class="avatar">${esc(dono.nome[0] ?? '')}</span></div>
+  return `<div class="topo"><div><small>${data.toUpperCase()}</small><h1>Olá, ${esc(dono.nome)}</h1></div>${botaoConta(usuario ?? dono.nome)}</div>
     <div class="cartao"><div class="direita"><span class="selo ${d.online ? 'ok' : 'erro'}">● ${d.online ? 'Online' : 'Offline'}</span></div>
       <div class="tres">
         <div>${icones.bateria}<b>USB</b><small>Energia</small></div>
@@ -192,10 +192,19 @@ function whatsapp(e: Estado, demo: boolean): string {
 }
 
 /** Cartão com a conta que entrou e o botão de sair (só fora do modo demonstração). */
-function conta(usuario: string | null | undefined): string {
-  if (!usuario) return '';
-  return `<h2>Conta</h2><div class="cartao"><div class="topo"><span class="meio"><small>Conectado como</small><br><b>${esc(usuario)}</b></span>
-    <button class="botao-sair" data-sair>Sair</button></div></div>`;
+/** Avatar do topo do Início: é um botão que abre a conta (quem entrou e o Sair). */
+function botaoConta(nome: string): string {
+  return `<button class="avatar" data-conta aria-haspopup="dialog" aria-label="Conta">${esc(nome[0]?.toUpperCase() ?? '')}</button>`;
+}
+
+/** Conteúdo da janela da conta. Fica fora do #app para não fechar quando a tela redesenha. */
+export function painelConta(usuario: string | null): string {
+  const quem = usuario
+    ? `<span class="avatar grande">${esc(usuario[0]?.toUpperCase() ?? '')}</span><small>Conectado como</small><b>${esc(usuario)}</b>`
+    : `<span class="avatar grande">${icones.pilula}</span><b>Modo demonstração</b><small>Sem conta: nada sai deste navegador.</small>`;
+  return `<div class="conta-corpo"><div class="quem">${quem}</div>
+    ${usuario ? '<button class="botao-sair" data-sair>Sair desta conta</button>' : ''}
+    <form method="dialog"><button class="fechar" autofocus>Fechar</button></form></div>`;
 }
 
 /** Tela de login: aparece antes de qualquer outra quando o app usa o servidor. */
@@ -215,7 +224,7 @@ export function telaLogin(erro: string | null): string {
   </section>`;
 }
 
-function avisos(e: Estado, adicionando: boolean, demo: boolean, usuario?: string | null): string {
+function avisos(e: Estado, adicionando: boolean, demo: boolean): string {
   return `<h1>Avisos</h1>${whatsapp(e, demo)}<h2>Acompanhantes</h2><div class="cartao">${e.pessoas.map((p) =>
       `<div class="item"><span class="avatar">${esc(p.nome[0] ?? '')}</span><span class="meio"><b>${esc(p.nome)}</b><small>${esc(p.papel)} · ${esc(p.telefone)}</small>
        ${p.proprietario ? '' : `<label class="marcar"><input type="checkbox" data-privado="${esc(p.id)}" ${p.privado ? 'checked' : ''}>Esconder o nome do remédio</label>`}</span>
@@ -228,8 +237,7 @@ function avisos(e: Estado, adicionando: boolean, demo: boolean, usuario?: string
     ${EVENTOS.map(([id, nome, desc]) => `<tr><td><b>${nome}</b><br><small>${desc}</small></td>${(['proprietario', 'parentes'] as const).map((q) =>
       id === 'lembrete' && q === 'parentes' ? '<td><small>—</small></td>'
         : `<td><input type="checkbox" aria-label="${nome}: ${q}" data-regra="${id}:${q}" ${e.regras[id][q] ? 'checked' : ''}></td>`).join('')}</tr>`).join('')}
-    </table><p><small>"Esconder o nome do remédio": o acompanhante recebe "a dose das 08:00" no lugar do nome. O nome do remédio é dado de saúde.</small></p></div>
-    ${conta(usuario)}`;
+    </table><p><small>"Esconder o nome do remédio": o acompanhante recebe "a dose das 08:00" no lugar do nome. O nome do remédio é dado de saúde.</small></p></div>`;
 }
 
 const ICONES: Record<Registro['tipo'], [string, string]> = {
@@ -250,8 +258,8 @@ function historico(e: Estado, agora: number): string {
 }
 
 export function desenhar(tela: Tela, e: Estado, agora: number, ui: Interface): string {
-  if (tela === 'inicio') return inicio(e, agora, ui.confirmando, ui.diaSelecionado);
+  if (tela === 'inicio') return inicio(e, agora, ui.confirmando, ui.diaSelecionado, ui.usuario ?? null);
   if (tela === 'divisorias') return divisorias(e, ui.editando);
-  if (tela === 'avisos') return avisos(e, ui.adicionando, ui.demo, ui.usuario);
+  if (tela === 'avisos') return avisos(e, ui.adicionando, ui.demo);
   return historico(e, agora);
 }
