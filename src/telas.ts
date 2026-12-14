@@ -275,6 +275,18 @@ export function telaLogin(erro: string | null): string {
   </section>`;
 }
 
+/**
+ * "(71) ••••-0001": DDD e os 4 últimos dígitos bastam para reconhecer de quem é o número, sem deixar
+ * o telefone inteiro à vista de quem olha a tela por cima do ombro. O número completo continua na central.
+ */
+export function mascararTelefone(t: string): string {
+  let n = t.replace(/\D/g, '');
+  if (n.length >= 12 && n.startsWith('55')) n = n.slice(2); // +55 do Brasil
+  if (n.length < 8) return t; // curto demais para esconder sem confundir
+  const fim = n.slice(-4);
+  return n.length >= 10 ? `(${n.slice(0, 2)}) ••••-${fim}` : `••••-${fim}`;
+}
+
 /** Um interruptor de aviso: o que é, quando acontece e se está ligado para este grupo. */
 function regra(e: Estado, id: EventoAviso, nome: string, desc: string, quem: 'proprietario' | 'parentes', grupo: string): string {
   return `<label class="item regra"><span class="meio"><b>${nome}</b><small>${desc}</small></span>
@@ -291,7 +303,8 @@ function avisos(e: Estado, adicionando: boolean, demo: boolean): string {
   const nomeDono = dono?.nome ?? 'Quem toma os remédios';
   const pessoas = e.pessoas.map((p) =>
     `<div class="item"><span class="avatar">${esc(p.nome[0] ?? '')}</span><span class="meio"><b>${esc(p.nome)}</b>
-       <small>${p.proprietario ? 'Quem toma os remédios' : `Acompanhante · ${esc(p.papel)}`} · ${esc(p.telefone)}</small>
+       <small>${p.proprietario ? 'Quem toma os remédios' : `Acompanhante · ${esc(p.papel)}`}</small>
+       <small class="telefone" aria-label="WhatsApp terminado em ${esc(p.telefone.replace(/\D/g, '').slice(-4))}">${esc(mascararTelefone(p.telefone))}</small>
        ${p.proprietario ? '' : `<label class="marcar"><input type="checkbox" data-privado="${esc(p.id)}" ${p.privado ? 'checked' : ''}>Esconder o nome do remédio</label>`}</span>
        <input type="checkbox" aria-label="Avisar ${esc(p.nome)}" data-pessoa="${esc(p.id)}" ${p.ativo ? 'checked' : ''}></div>`).join('');
   return `<h1>Avisos</h1>${whatsapp(e, demo)}
