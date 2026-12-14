@@ -1,4 +1,7 @@
-:root { --verde:#0f766e; --verde-claro:#e6f4f1; --tinta:#0f172a; --cinza:#64748b; --fundo:#f1f5f6; --linha:#e2e8f0; }
+/* Contraste (WCAG AA): texto >= 4.5:1 em todos os fundos do app; bordas de campo e controles >= 3:1.
+   --cinza era #64748b, que ficava em 4.3:1 no fundo cinza. --borda é para o que se toca (campos, interruptores);
+   --linha fica só para divisórias, que são enfeite. */
+:root { --verde:#0f766e; --verde-escuro:#115e59; --verde-claro:#e6f4f1; --tinta:#0f172a; --cinza:#475569; --fundo:#f1f5f6; --linha:#e2e8f0; --borda:#7c8aa0; }
 * { box-sizing: border-box; margin: 0; }
 /* Letra: base 16px e nada abaixo de 14px. Quem mais usa o app enxerga menos de perto. */
 body { font: 16px/1.4 Inter, system-ui, sans-serif; background: var(--fundo); color: var(--tinta); max-width: 420px; margin: 0 auto; padding-bottom: 90px; }
@@ -18,7 +21,7 @@ button:disabled { opacity: .6; cursor: default; }
 .tres { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .tres div { background: var(--fundo); border-radius: 12px; padding: 10px; display: grid; }
 .proxima { background: var(--verde); color: #fff; }
-.proxima small { color: #cce7e3; }
+.proxima small { color: #e6f4f1; }
 .proxima .linha { display: flex; gap: 12px; align-items: center; margin: 8px 0 12px; }
 .proxima .hora { font-size: 40px; font-weight: 800; }
 .proxima button { background: #fff; color: var(--verde); font-weight: 700; border-radius: 12px; padding: 10px 30px; }
@@ -31,7 +34,7 @@ button:disabled { opacity: .6; cursor: default; }
 .grade { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .grade .cartao { margin: 0; display: grid; gap: 3px; }
 .num { width: 28px; height: 28px; border-radius: 8px; background: var(--verde-claro); color: var(--verde); display: grid; place-items: center; font-weight: 700; }
-input[type=checkbox] { appearance: none; width: 44px; height: 26px; border-radius: 99px; background: #cbd5e1; position: relative; cursor: pointer; flex: none; }
+input[type=checkbox] { appearance: none; width: 44px; height: 26px; border-radius: 99px; background: var(--borda); position: relative; cursor: pointer; flex: none; }
 input[type=checkbox]::after { content: ''; position: absolute; width: 20px; height: 20px; top: 3px; left: 3px; border-radius: 50%; background: #fff; transition: .15s; }
 input[type=checkbox]:checked { background: var(--verde); }
 input[type=checkbox]:checked::after { left: 21px; }
@@ -40,7 +43,7 @@ th { font-weight: 400; color: var(--cinza); font-size: 14px; text-align: left; }
 th, td { padding: 9px 2px; border-bottom: 1px solid var(--linha); }
 td:not(:first-child), th:not(:first-child) { text-align: center; }
 form { display: grid; gap: 8px; }
-form input { width: 100%; min-width: 0; font: inherit; padding: 10px; border: 1px solid var(--linha); border-radius: 10px; }
+form input { width: 100%; min-width: 0; font: inherit; padding: 10px; border: 1px solid var(--borda); border-radius: 10px; }
 .principal { background: var(--verde); color: #fff; border-radius: 12px; padding: 11px; font-weight: 700; }
 nav { position: fixed; bottom: 0; left: 50%; translate: -50% 0; width: 100%; max-width: 420px; display: grid; grid-template-columns: repeat(4, 1fr); background: #fff; border-top: 1px solid var(--linha); }
 nav button { display: grid; justify-items: center; gap: 2px; padding: 10px 0; font-size: 14px; color: var(--cinza); }
@@ -104,7 +107,7 @@ h1 + .dia-historico { margin-top: 0; }
 .dias-semana label { display: block; cursor: pointer; }
 .dias-semana input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .dias-semana span { display: grid; place-items: center; height: 38px; border-radius: 12px; background: #f1f4f6; color: var(--cinza); font-weight: 700; transition: background .15s; }
-.dias-semana input:checked + span { background: #d3eee7; color: var(--verde); }
+.dias-semana input:checked + span { background: #d3eee7; color: var(--verde-escuro); }
 .dias-semana input:focus-visible + span { outline: 2px solid var(--verde); outline-offset: 2px; }
 .dias-txt { font-size: 14px; }
 /* Tela de login: mesmo visual do app (verde, cartões arredondados) */
