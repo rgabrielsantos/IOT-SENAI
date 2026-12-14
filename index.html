@@ -4,12 +4,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Dispenser de remédios</title>
+    <meta name="description" content="Acompanhe as doses da caixa de remédios e os avisos para a família." />
+    <!-- Instalar na tela inicial ("Adicionar à tela inicial"): abre sem a barra do navegador, com ícone próprio.
+         Os arquivos vêm de public/, que o Vite copia sem mexer para o lado do index.html. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#0f766e" />
+    <link rel="icon" href="/icone.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Dispenser" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
   </head>
   <body>
     <div id="demo" hidden></div>
     <div id="faixa" role="status" hidden></div>
     <main id="app"></main>
     <nav id="nav"></nav>
+    <dialog id="conta" aria-label="Conta"></dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -1,7 +1,7 @@
 // Agenda da semana para o painel da tela Início: hoje no meio, dias passados vindos do
 // histórico e dias seguintes com os remédios cadastrados para aquele dia da semana.
-import { diaDe, tomaNoDia } from './regras';
-import type { Estado, StatusDose } from './tipos';
+import { diaDaSemana, diaDe, tomaNoDia } from './regras';
+import type { Estado, Registro, StatusDose } from './tipos';
 
 export type Situacao = StatusDose | 'prevista';
 
@@ -53,4 +53,41 @@ export function agendaDe(e: Estado, antes = 3, depois = 3): DiaAgenda[] {
     dias.push({ dia, hoje: i === 0, passado: i < 0, doses });
   }
   return dias;
+}
+
+const DIAS_POR_EXTENSO = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+
+/** "Hoje", "Ontem" ou "Domingo, 29/11" (com o ano só quando não é o ano de hoje). */
+export function nomeDoDia(dia: string, hoje: string): string {
+  if (dia === hoje) return 'Hoje';
+  if (dia === somarDias(hoje, -1)) return 'Ontem';
+  const [ano, mes, d] = dia.split('-');
+  return `${DIAS_POR_EXTENSO[diaDaSemana(dia)]}, ${d}/${mes}${ano === hoje.slice(0, 4) ? '' : `/${ano}`}`;
+}
+
+export interface GrupoDoDia {
+  titulo: string;
+  registros: Registro[];
+}
+
+/**
+ * Separa o histórico por dia do relógio do celular, na ordem em que chega (o mais novo
+ * primeiro). Usa a hora do registro, e não o dia da dose, porque é o que a pessoa
+ * lembra: "ontem à noite a caixa ficou sem internet".
+ */
+export function agruparPorDia(registros: Registro[], agora: number): GrupoDoDia[] {
+  const hoje = diaDe(agora);
+  const grupos: GrupoDoDia[] = [];
+  let atual: GrupoDoDia | null = null;
+  let diaAtual = '';
+  for (const r of registros) {
+    const dia = diaDe(r.em);
+    if (!atual || dia !== diaAtual) {
+      atual = { titulo: nomeDoDia(dia, hoje), registros: [] };
+      grupos.push(atual);
+      diaAtual = dia;
+    }
+    atual.registros.push(r);
+  }
+  return grupos;
 }

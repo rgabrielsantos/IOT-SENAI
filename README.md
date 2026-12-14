@@ -253,6 +253,13 @@ mostra dados.
     sudo chmod +x /etc/letsencrypt/renewal-hooks/deploy/nginx.sh
     sudo certbot renew --dry-run
 
+**Atualizar a página** depois de um `git pull`: `npm run build:servidor && sudo cp -r dist-servidor/. /var/www/dispenser/`.
+
+**Instalar no celular:** abra o endereço no Chrome (Android) e toque em *Instalar app* (ou no menu ⋮ ›
+*Adicionar à tela inicial*); no iPhone, no Safari, Compartilhar › *Adicionar à Tela de Início*. O app abre
+sem a barra do navegador, com o ícone da cápsula. O manifesto e os ícones ficam em `public/`. No
+iPhone o app instalado guarda o login à parte do Safari: entre de novo uma vez.
+
 ### Contas do app (tela de login)
 
 Cada pessoa tem a sua conta no Mosquitto: é o usuário e a senha da tela de login. Para criar,
@@ -269,7 +276,7 @@ rode a primeira linha **sozinha** e cole a senha (ela não aparece); depois, as 
 - **Remover:** `sudo mosquitto_passwd -D /etc/mosquitto/senhas maria`, apague o bloco `user maria`
   de `/etc/mosquitto/acl` e rode o `reload`.
 - "Lembrar neste aparelho" guarda o login no navegador: sem marcar, ele some ao fechar a aba.
-  O botão **Sair** fica no fim da aba Avisos.
+  Para **Sair**, toque no círculo com a inicial, no topo do Início.
 
 ### Permissões por papel (ACL)
 

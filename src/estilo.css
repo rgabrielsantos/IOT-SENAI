@@ -81,6 +81,8 @@ label input { color: var(--tinta); }
 .pontos i.alertando { background: #f5c66a; }
 .pontos i.pendente { background: #b6cdf2; }
 .detalhe-dia h2 { font-size: 15px; margin: 14px 0 10px; }
+.dia-historico { font-size: 15px; color: var(--cinza); margin: 18px 4px 8px; }
+h1 + .dia-historico { margin-top: 0; }
 .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .kpi { display: grid; gap: 2px; padding: 12px; border-radius: 16px; background: #f5f7fb; }
 .kpi b { font-size: 24px; line-height: 1.1; }
@@ -120,3 +122,16 @@ nav[hidden] { display: none; }
 .login .principal { padding: 13px; margin-top: 4px; }
 .centro { text-align: center; }
 .botao-sair { border: 1px solid var(--linha); border-radius: 12px; padding: 8px 18px; font-weight: 700; color: #b91c1c; }
+/* Conta: o avatar do Início abre esta janela (quem entrou + Sair) */
+button.avatar { cursor: pointer; font-size: 17px; }
+button.avatar:focus-visible { outline: 2px solid var(--verde); outline-offset: 2px; }
+#conta { margin: auto; border: 0; padding: 0; border-radius: 20px; width: min(340px, calc(100% - 32px)); color: var(--tinta); box-shadow: 0 20px 50px rgb(15 23 42 / .25); }
+#conta::backdrop { background: rgb(15 23 42 / .45); }
+.conta-corpo { display: grid; gap: 12px; padding: 24px 20px 16px; }
+.quem { display: grid; justify-items: center; gap: 4px; text-align: center; margin-bottom: 8px; }
+.quem b { font-size: 18px; word-break: break-all; }
+.avatar.grande { width: 64px; height: 64px; font-size: 26px; margin-bottom: 6px; }
+.avatar.grande svg { width: 30px; height: 30px; }
+#conta .botao-sair, #conta .fechar { width: 100%; padding: 12px; }
+#conta form { display: block; }
+#conta .fechar { border-radius: 12px; background: #f1f4f6; font-weight: 700; }

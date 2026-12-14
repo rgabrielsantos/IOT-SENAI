@@ -5,7 +5,7 @@ import type { Pedido } from './contrato';
 import { icones } from './icones';
 import * as r from './regras';
 import { comoLogin, guardarMotivo, lerSessao, limparSessao, pegarMotivo, salvarSessao, testarLogin, type Sessao } from './login';
-import { desenhar, telaLogin, type Tela } from './telas';
+import { desenhar, painelConta, telaLogin, type Tela } from './telas';
 import { transporteSimulado, type Simulado } from './transporte';
 import type { Estado } from './tipos';
 
@@ -65,6 +65,7 @@ const app = document.querySelector<HTMLElement>('#app')!;
 const nav = document.querySelector<HTMLElement>('#nav')!;
 const demo = document.querySelector<HTMLElement>('#demo')!;
 const faixa = document.querySelector<HTMLElement>('#faixa')!;
+const janelaConta = document.querySelector<HTMLDialogElement>('#conta')!;
 
 /** Sem login, só a tela de login existe: nada de menu, faixa ou dados. */
 const naTelaDeLogin = () => !!url && !conexao;
@@ -140,7 +141,7 @@ app.addEventListener('click', (ev) => {
     ver.setAttribute('aria-label', mostrando ? 'Mostrar senha' : 'Esconder senha');
     return;
   }
-  if (alvo.closest('[data-sair]')) { sair(null); return; }
+  if (alvo.closest('[data-conta]')) { abrirConta(); return; }
   if (alvo.closest('[data-adicionar]')) { adicionando = true; pintar(); return; }
   const editar = alvo.closest<HTMLElement>('[data-editar]');
   if (editar) { editando = Number(editar.dataset.editar); pintar(); return; }
@@ -253,6 +254,16 @@ function iniciar(c: Conexao) {
 }
 
 /** Sai da conta. Recarregar a página apaga da memória o estado (remédios, telefones). */
+/** Janela da conta, aberta pelo avatar do Início: quem entrou e o botão Sair. */
+function abrirConta() {
+  janelaConta.innerHTML = painelConta(sessao?.usuario ?? null);
+  janelaConta.showModal();
+}
+janelaConta.addEventListener('click', (ev) => {
+  if (ev.target === janelaConta) { janelaConta.close(); return; } // toque fora do cartão fecha
+  if ((ev.target as HTMLElement).closest('[data-sair]')) sair(null);
+});
+
 function sair(motivo: string | null) {
   limparSessao();
   guardarMotivo(motivo);
