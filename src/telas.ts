@@ -14,6 +14,8 @@ export interface Interface {
   demo: boolean;
   diaSelecionado: string | null; // dia aberto no painel da semana (null = hoje)
   usuario?: string | null; // conta que entrou (null = modo demonstração, sem login)
+  pagina?: number; // página do Histórico (0 = mais nova)
+  quebras?: number[] | null; // onde começa cada página do Histórico (null = tudo numa página, para medir)
 }
 
 // Tudo que vem do usuário passa por aqui antes de virar HTML.
@@ -353,16 +355,48 @@ function registro(r: Registro): string {
       <small style="color:var(--verde)">Avisou: ${esc(r.avisados.join(', ') || 'ninguém')}</small></span><small>${hhmm(r.em)}</small></div>`;
 }
 
-// Um cartão por dia, com o nome do dia em cima: sem isso, "08:00" de hoje e de anteontem ficam iguais.
-function historico(e: Estado, agora: number): string {
+/**
+ * Divide o histórico em páginas que cabem na tela, pela altura medida de cada registro: páginas de
+ * tamanho variável (um registro de duas linhas ocupa mais), mas o total fica fixo e nenhuma passa da
+ * tela. Um dia que começa numa página, ou que continua da anterior, ganha o título do dia.
+ * Devolve o índice do primeiro registro de cada página. Puro: o main.ts mede, aqui só se conta.
+ */
+export function paginasPorAltura(alturas: number[], dias: string[], titulo: number, disponivel: number): number[] {
+  const inicios = [0];
+  let usado = 0;
+  for (let i = 0; i < alturas.length; i++) {
+    const comeco = i === inicios[inicios.length - 1];
+    const h = alturas[i]! + (comeco || dias[i] !== dias[i - 1] ? titulo : 0);
+    if (!comeco && usado + h > disponivel) {
+      inicios.push(i);
+      usado = alturas[i]! + titulo; // página nova sempre abre com o título do dia
+    } else usado += h;
+  }
+  return inicios;
+}
+
+// Um cartão só, do tamanho da tela, com páginas: nada de rolar. Os dias viram títulos dentro do cartão
+// (sem eles, "08:00" de hoje e de anteontem ficam iguais); um dia que continua na página seguinte
+// repete o título lá, para a página fazer sentido sozinha.
+function historico(e: Estado, agora: number, pagina: number, quebras: number[] | null): string {
   if (!e.historico.length) return '<h1>Histórico</h1><div class="cartao cinza">Nenhum registro ainda.</div>';
-  return `<h1>Histórico</h1>${agruparPorDia(e.historico, agora).map((g) =>
-    `<h2 class="dia-historico">${g.titulo}</h2><div class="cartao">${g.registros.map(registro).join('')}</div>`).join('')}`;
+  const inicios = quebras?.length ? quebras : [0];
+  const p = Math.min(Math.max(0, pagina), inicios.length - 1);
+  const itens = quebras ? e.historico.slice(inicios[p], inicios[p + 1] ?? e.historico.length) : e.historico;
+  const grupos = agruparPorDia(itens, agora).map((g) =>
+    `<h2 class="dia-historico">${g.titulo}</h2>${g.registros.map(registro).join('')}`).join('');
+  // Sem quebras (medição) o rodapé aparece mesmo assim, para a medida já contar com ele.
+  const total = inicios.length;
+  const paginas = quebras && total < 2 ? '' : `<div class="paginas" role="group" aria-label="Páginas do histórico">
+      <button data-pagina="${p - 1}" ${p === 0 ? 'disabled' : ''} aria-label="Registros mais recentes">‹ Recentes</button>
+      <span aria-live="polite">${p + 1} de ${total}</span>
+      <button data-pagina="${p + 1}" ${p === total - 1 ? 'disabled' : ''} aria-label="Registros mais antigos">Antigos ›</button></div>`;
+  return `<h1>Histórico</h1><div class="cartao historico">${grupos}${paginas}</div>`;
 }
 
 export function desenhar(tela: Tela, e: Estado, agora: number, ui: Interface): string {
   if (tela === 'inicio') return inicio(e, agora, ui.confirmando, ui.diaSelecionado, ui.usuario ?? null);
   if (tela === 'divisorias') return divisorias(e, ui.editando);
   if (tela === 'avisos') return avisos(e, ui.adicionando, ui.demo);
-  return historico(e, agora);
+  return historico(e, agora, ui.pagina ?? 0, ui.quebras ?? null);
 }
