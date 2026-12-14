@@ -1,7 +1,7 @@
 // Agenda da semana para o painel da tela Início: hoje no meio, dias passados vindos do
 // histórico e dias seguintes com os remédios cadastrados para aquele dia da semana.
 import { diaDaSemana, diaDe, tomaNoDia } from './regras';
-import type { Estado, Registro, StatusDose } from './tipos';
+import type { Divisoria, Estado, Registro, StatusDose } from './tipos';
 
 export type Situacao = StatusDose | 'prevista';
 
@@ -90,4 +90,32 @@ export function agruparPorDia(registros: Registro[], agora: number): GrupoDoDia[
     atual.registros.push(r);
   }
   return grupos;
+}
+
+/**
+ * Último dia em que ainda há comprimido para esta divisória ("AAAA-MM-DD"), contando 1 por dia
+ * de tomar. A dose de hoje só conta se ainda vai ser tomada: tomada já saiu da caixa, e perdida
+ * deixou o comprimido lá dentro. null quando está vazia ou não tem dia marcado.
+ */
+export function ultimoDiaDoEstoque(e: Estado, d: Divisoria): string | null {
+  if (d.quantidade <= 0 || !d.dias.length) return null;
+  const hojeJaPassou = ['tomada', 'perdida'].includes(e.doses[d.numero] ?? 'pendente');
+  let resta = d.quantidade;
+  let dia = e.dia;
+  for (let i = 0; i < 2000; i++, dia = somarDias(dia, 1)) { // 2000 dias: trava contra laço infinito
+    if (!tomaNoDia(d, dia) || (i === 0 && hojeJaPassou)) continue;
+    if (--resta === 0) return dia;
+  }
+  return null;
+}
+
+/** "Acaba hoje", "Acaba amanhã" ou "Dá até sáb., 05/12": quando comprar mais. */
+export function duracaoDoEstoque(e: Estado, d: Divisoria): string {
+  const ultimo = ultimoDiaDoEstoque(e, d);
+  if (!ultimo) return d.quantidade <= 0 ? 'Vazia: coloque mais comprimidos' : 'Sem dia marcado';
+  if (ultimo === e.dia) return 'Acaba hoje';
+  if (ultimo === somarDias(e.dia, 1)) return 'Acaba amanhã';
+  const [, mes, dd] = ultimo.split('-');
+  const sem = new Date(`${ultimo}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'short' });
+  return `Dá até ${sem} ${dd}/${mes}`;
 }

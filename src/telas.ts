@@ -1,4 +1,4 @@
-import { agendaDe, agruparPorDia, somarDias, type DiaAgenda, type Situacao } from './agenda';
+import { agendaDe, agruparPorDia, duracaoDoEstoque, somarDias, type DiaAgenda, type Situacao } from './agenda';
 import { icones } from './icones';
 import { TOTAL_DIVISORIAS } from './contrato';
 import { bloqueioDeAlerta, descreverDias, ehAntecipada, ESTOQUE_BAIXO, horarioDaDose, TODOS_OS_DIAS, TOLERANCIA_MIN, tomaNoDia } from './regras';
@@ -167,14 +167,16 @@ function inicio(e: Estado, agora: number, confirmando: number | null, diaSelecio
     ${semana(e, diaSelecionado)}`;
 }
 
-// Semana começando na segunda, como no calendário escolar e de trabalho.
+// Semana começando na segunda, como no calendário escolar e de trabalho. Três letras, não uma:
+// com "S T Q Q S S D" não dá para saber qual Q é quarta e qual S é sábado.
 const DIAS_FORM: [number, string, string][] = [
-  [1, 'S', 'Segunda'], [2, 'T', 'Terça'], [3, 'Q', 'Quarta'], [4, 'Q', 'Quinta'], [5, 'S', 'Sexta'], [6, 'S', 'Sábado'], [0, 'D', 'Domingo'],
+  [1, 'Seg', 'Segunda'], [2, 'Ter', 'Terça'], [3, 'Qua', 'Quarta'], [4, 'Qui', 'Quinta'], [5, 'Sex', 'Sexta'], [6, 'Sáb', 'Sábado'], [0, 'Dom', 'Domingo'],
 ];
 
 function formulario(e: Estado, numero: number): string {
   const d = e.divisorias.find((x) => x.numero === numero);
   const v = (s: string | number | undefined) => esc(String(s ?? ''));
+  const capacidade = d?.capacidade ?? 14;
   return `<h1>Divisória ${numero}</h1>
     <div class="cartao"><form id="cadastro">
       <input type="hidden" name="numero" value="${numero}">
@@ -187,10 +189,10 @@ function formulario(e: Estado, numero: number): string {
         ${DIAS_FORM.map(([n, sigla, nome]) => `<label title="${nome}"><input type="checkbox" name="dias" value="${n}" aria-label="${nome}"
           ${(d?.dias ?? TODOS_OS_DIAS).includes(n) ? 'checked' : ''}><span aria-hidden="true">${sigla}</span></label>`).join('')}
       </fieldset>
-      <div class="dois">
-        <label>Comprimidos<input name="quantidade" type="number" min="0" step="1" value="${v(d?.quantidade ?? 14)}" required></label>
-        <label>Capacidade<input name="capacidade" type="number" min="1" step="1" value="${v(d?.capacidade ?? 14)}" required></label>
-      </div>
+      <label>Comprimidos colocados na divisória<input name="quantidade" type="number" inputmode="numeric" min="0" max="${capacidade}" step="1" value="${v(d?.quantidade ?? capacidade)}" required>
+        <small>Cabem até ${capacidade}.</small></label>
+      <!-- A capacidade é do formato da caixa, não algo que a família escolhe: vai escondida, com o valor de antes. -->
+      <input type="hidden" name="capacidade" value="${capacidade}">
       <p id="erro-cadastro" class="selo erro" role="alert" hidden></p>
       <button class="principal">Salvar na divisória ${numero}</button>
       <button type="button" data-cancelar>Cancelar</button>
@@ -207,12 +209,15 @@ function divisorias(e: Estado, editando: number | null): string {
         <small>Sem remédio cadastrado</small>
         <button class="principal" data-editar="${numero}">+ Cadastrar</button></div>`;
     }
+    // Selo só quando há o que fazer (o mesmo limite do aviso de estoque no WhatsApp); com estoque bom,
+    // a linha "Dá até..." já responde a pergunta que importa: quando comprar mais.
     const baixo = d.quantidade < ESTOQUE_BAIXO;
-    const [texto, cor] = d.quantidade === 0 ? ['Vazia', 'erro'] : baixo ? ['Baixo', 'alerta'] : ['Cheia', 'ok'];
-    return `<div class="cartao"><div class="topo"><span class="num">${d.numero}</span><span class="selo ${cor}">${texto}</span></div>
+    const selo = d.quantidade === 0 ? '<span class="selo erro">Vazia</span>' : baixo ? '<span class="selo alerta">Acabando</span>' : '';
+    return `<div class="cartao"><div class="topo"><span class="num">${d.numero}</span>${selo}</div>
       <b>${esc(d.remedio)}</b><small>${esc(d.dosagem)}</small><b>◷ ${esc(d.horario)}</b><small class="dias-txt">${descreverDias(d.dias)}</small>
       <div class="barra ${baixo ? 'baixa' : ''}"><i style="width:${(d.quantidade / d.capacidade) * 100}%"></i></div>
-      <small>${d.quantidade} de ${d.capacidade} comprimidos</small>
+      <small>${plural(d.quantidade, 'comprimido', 'comprimidos')}</small>
+      <b class="dura${baixo ? ' baixa' : ''}">${duracaoDoEstoque(e, d)}</b>
       <button class="editar" data-editar="${d.numero}" aria-label="Editar divisória ${d.numero}">Editar</button></div>`;
   }).join('')}</div>`;
 }
