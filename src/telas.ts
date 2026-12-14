@@ -197,7 +197,6 @@ function whatsapp(e: Estado, demo: boolean): string {
     <small>${texto}</small>${fila ? `<br>${fila}` : ''}</div>`;
 }
 
-/** Cartão com a conta que entrou e o botão de sair (só fora do modo demonstração). */
 /** Avatar do topo do Início: é um botão que abre a conta (quem entrou e o Sair). */
 function botaoConta(nome: string): string {
   return `<button class="avatar" data-conta aria-haspopup="dialog" aria-label="Conta">${esc(nome[0]?.toUpperCase() ?? '')}</button>`;
