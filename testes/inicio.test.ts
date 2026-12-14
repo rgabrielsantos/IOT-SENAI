@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DiaAgenda, Situacao } from '../src/agenda';
-import { estadoDaCaixa, resumoDoDia } from '../src/telas';
+import { estadoInicial } from '../src/regras';
+import { estadoDaCaixa, resumoDoDia, semProxima } from '../src/telas';
 
 const caixa = (x: Partial<{ online: boolean; rssi: number; tampaAberta: boolean }> = {}) =>
   ({ online: true, rssi: -55, tampaAberta: false, ...x });
@@ -49,5 +50,38 @@ describe('resumo do dia no painel da semana', () => {
 
   it('sem doses não repete o que a lista já diz', () => {
     expect(resumoDoDia(dia('hoje'))).toBe('');
+  });
+});
+
+describe('cartão da próxima dose quando hoje não tem mais nenhuma', () => {
+  // 01/12/2026 é uma terça-feira.
+  const novo = () => estadoInicial(new Date('2026-12-01T20:00:00').getTime());
+
+  it('tudo tomado: comemora e diz a primeira dose de amanhã', () => {
+    const e = novo();
+    for (const d of e.divisorias) e.doses[d.numero] = 'tomada';
+    const primeira = [...e.divisorias].sort((a, b) => a.horario.localeCompare(b.horario))[0]!;
+    expect(semProxima(e)).toEqual(['Tudo tomado hoje ✓', `Próxima: amanhã às ${primeira.horario} · ${primeira.remedio} ${primeira.dosagem}`]);
+  });
+
+  it('com dose perdida não diz "tudo tomado"', () => {
+    const e = novo();
+    for (const d of e.divisorias) e.doses[d.numero] = 'tomada';
+    e.doses[e.divisorias[0]!.numero] = 'perdida';
+    expect(semProxima(e)[0]).toBe('Sem mais doses hoje');
+  });
+
+  it('remédio só em outro dia da semana: diz o dia pelo nome', () => {
+    const e = novo();
+    e.divisorias = [e.divisorias[0]!];
+    e.divisorias[0]!.dias = [4]; // só às quintas
+    e.doses = {};
+    expect(semProxima(e)).toEqual(['Nenhum remédio hoje', `Próxima: quinta-feira às ${e.divisorias[0]!.horario} · ${e.divisorias[0]!.remedio} ${e.divisorias[0]!.dosagem}`]);
+  });
+
+  it('sem remédio cadastrado: manda para Divisórias', () => {
+    const e = novo();
+    e.divisorias = [];
+    expect(semProxima(e)[0]).toBe('Nenhum remédio cadastrado');
   });
 });

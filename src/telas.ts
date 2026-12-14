@@ -1,4 +1,4 @@
-import { agendaDe, agruparPorDia, type DiaAgenda, type Situacao } from './agenda';
+import { agendaDe, agruparPorDia, somarDias, type DiaAgenda, type Situacao } from './agenda';
 import { icones } from './icones';
 import { TOTAL_DIVISORIAS } from './contrato';
 import { bloqueioDeAlerta, descreverDias, ehAntecipada, ESTOQUE_BAIXO, horarioDaDose, TODOS_OS_DIAS, TOLERANCIA_MIN, tomaNoDia } from './regras';
@@ -118,31 +118,50 @@ function caixa(d: Dispositivo): string {
     <span><b>${texto}</b>${dica ? `<small>${dica}</small>` : ''}</span></div>`;
 }
 
+/**
+ * Cartão da próxima dose quando não há mais nenhuma hoje: diz como foi o dia e quando é a próxima,
+ * em vez de só "nenhuma dose pendente".
+ */
+export function semProxima(e: Estado): [string, string] {
+  if (!e.divisorias.length) return ['Nenhum remédio cadastrado', 'Cadastre os remédios na aba Divisórias.'];
+  const [hoje, ...depois] = agendaDe(e, 0, 7);
+  const tomadas = hoje!.doses.filter((x) => x.situacao === 'tomada').length;
+  const titulo = !hoje!.doses.length ? 'Nenhum remédio hoje'
+    : tomadas === hoje!.doses.length ? 'Tudo tomado hoje ✓'
+    : 'Sem mais doses hoje';
+  const dia = depois.find((d) => d.doses.length);
+  if (!dia) return [titulo, ''];
+  const x = dia.doses[0]!;
+  const quando = dia.dia === somarDias(e.dia, 1) ? 'amanhã'
+    : new Date(`${dia.dia}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long' });
+  return [titulo, `Próxima: ${quando} às ${x.horario} · ${x.remedio} ${x.dosagem}`];
+}
+
 function inicio(e: Estado, agora: number, confirmando: number | null, diaSelecionado: string | null, usuario: string | null): string {
   const dono = e.pessoas.find((p) => p.proprietario)!;
   const d = e.dispositivo;
   const ordenadas = [...e.divisorias].sort((a, b) => a.horario.localeCompare(b.horario));
   const prox = ordenadas.filter((x) => tomaNoDia(x, e.dia)).find((x) => e.doses[x.numero] === 'alertando'
     || (e.doses[x.numero] === 'pendente' && agora <= horarioDaDose(e.dia, x.horario) + TOLERANCIA_MIN * 60_000));
-  const data = new Date(agora).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
 
-  let cartao = '<div class="cartao proxima"><small>NENHUMA DOSE PENDENTE HOJE</small></div>';
+  const [titulo, sub] = semProxima(e);
+  let cartao = `<div class="cartao proxima vazia"><b>${titulo}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div>`;
   if (prox) {
     const bloqueio = bloqueioDeAlerta(e, prox.numero);
     const rotulo = e.doses[prox.numero] === 'alertando' ? 'Alarme tocando: abra a tampa'
-      : bloqueio === 'offline' ? 'Caixa offline'
+      : bloqueio === 'offline' ? 'Caixa sem conexão'
       : bloqueio === 'sem_estoque' ? 'Sem estoque'
-      : confirmando === prox.numero ? 'Confirmar lembrete antecipado'
-      : 'Lembrar agora';
-    cartao = `<div class="cartao proxima"><small>PRÓXIMA DOSE</small>
+      : confirmando === prox.numero ? 'Tocar mesmo assim'
+      : 'Tocar a caixa agora';
+    cartao = `<div class="cartao proxima"><small>Próxima dose</small>
       <div class="linha"><span class="hora">${esc(prox.horario)}</span>
         <span><b>${esc(prox.remedio)} ${esc(prox.dosagem)}</b><br><small>Divisória ${prox.numero} · 1 comprimido</small></span></div>
       <button data-alertar="${prox.numero}" ${bloqueio ? 'disabled' : ''}>${rotulo}</button>
-      ${confirmando === prox.numero && ehAntecipada(e, prox, agora) ? '<p><small>Ainda não está no horário. Toque de novo para confirmar.</small></p>' : ''}
+      ${!bloqueio && confirmando === prox.numero && ehAntecipada(e, prox, agora) ? '<p><small>Ainda não está no horário. Toque de novo para a caixa tocar agora.</small></p>' : ''}
     </div>`;
   }
 
-  return `<div class="topo"><div><small>${data.toUpperCase()}</small><h1>Olá, ${esc(dono.nome)}</h1></div>${botaoConta(usuario ?? dono.nome)}</div>
+  return `<div class="topo"><div><small>${dataLonga(e.dia)}</small><h1>Olá, ${esc(dono.nome)}</h1></div>${botaoConta(usuario ?? dono.nome)}</div>
     ${caixa(d)}
     ${cartao}
     ${semana(e, diaSelecionado)}`;
