@@ -25,6 +25,11 @@ const SELOS: Record<StatusDose, [string, string]> = {
 
 const SITUACOES: Record<Situacao, [string, string]> = { ...SELOS, prevista: ['Prevista', 'neutro'] };
 
+// Marcas do painel da semana: cada situação tem forma própria, não só cor (daltonismo, sol na tela).
+// Pendente e prevista são o mesmo "ainda não tomou": anel vazio, azul hoje e cinza nos próximos dias.
+const MARCAS: Record<Situacao, string> = { tomada: '✓', perdida: '✕', alertando: '!', pendente: '', prevista: '' };
+const LEGENDA: [Situacao, string][] = [['tomada', 'Tomada'], ['perdida', 'Perdida'], ['alertando', 'Alarme'], ['pendente', 'A tomar']];
+
 const dataLonga = (dia: string) => {
   const t = new Date(`${dia}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
   return t[0]!.toUpperCase() + t.slice(1);
@@ -51,7 +56,7 @@ function semana(e: Estado, selecionado: string | null): string {
     const data = new Date(`${d.dia}T12:00:00`);
     const sem = data.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
     const tomadas = d.doses.filter((x) => x.situacao === 'tomada').length;
-    // A contagem em texto carrega a informação; os pontos só reforçam (cor nunca sozinha).
+    // A contagem em texto carrega a informação; as marcas reforçam com forma e cor.
     const contagem = d.passado ? (d.doses.length ? `${tomadas}/${d.doses.length}` : '—') : d.hoje ? `${tomadas}/${d.doses.length}` : String(d.doses.length);
     const rotulo = `${dataLonga(d.dia)}${d.hoje ? ', hoje' : ''}: ${d.passado
       ? (d.doses.length ? `${tomadas} de ${d.doses.length} doses tomadas` : 'sem registros')
@@ -59,7 +64,7 @@ function semana(e: Estado, selecionado: string | null): string {
     return `<button class="dia${d.hoje ? ' hoje' : ''}${d === atual ? ' sel' : ''}${d.passado ? ' passado' : ''}" data-dia="${d.dia}"
         aria-pressed="${d === atual}" aria-label="${esc(rotulo)}">
       <small>${d.hoje ? 'hoje' : esc(sem)}</small><b>${data.getDate()}</b>
-      <span class="pontos" aria-hidden="true">${d.doses.map((x) => `<i class="${x.situacao}"></i>`).join('')}</span>
+      <span class="pontos" aria-hidden="true">${d.doses.map((x) => `<i class="${x.situacao}">${MARCAS[x.situacao]}</i>`).join('')}</span>
       <small class="conta">${contagem}</small></button>`;
   }).join('');
 
@@ -78,6 +83,7 @@ function semana(e: Estado, selecionado: string | null): string {
   return `<div class="cartao painel">
     <div class="topo"><b>Sua semana</b><small>Hoje: ${tomadasHoje} de ${hoje.doses.length} doses</small></div>
     <div class="semana" role="group" aria-label="Dias da semana">${faixa}</div>
+    <p class="legenda" aria-hidden="true">${LEGENDA.map(([s, nome]) => `<span><i class="${s}">${MARCAS[s]}</i>${nome}</span>`).join('')}</p>
     <div class="detalhe-dia" aria-live="polite">
       <h2>${dataLonga(atual.dia)}${atual.hoje ? ' · hoje' : ''}</h2>
       <div class="kpis">${kpis}</div>
@@ -191,7 +197,6 @@ function whatsapp(e: Estado, demo: boolean): string {
     <small>${texto}</small>${fila ? `<br>${fila}` : ''}</div>`;
 }
 
-/** Cartão com a conta que entrou e o botão de sair (só fora do modo demonstração). */
 /** Avatar do topo do Início: é um botão que abre a conta (quem entrou e o Sair). */
 function botaoConta(nome: string): string {
   return `<button class="avatar" data-conta aria-haspopup="dialog" aria-label="Conta">${esc(nome[0]?.toUpperCase() ?? '')}</button>`;
