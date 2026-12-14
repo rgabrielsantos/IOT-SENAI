@@ -49,6 +49,9 @@ button:disabled { opacity: .6; cursor: default; }
 .item { display: flex; gap: 12px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--linha); }
 .item:last-child { border: 0; }
 .item .meio { flex: 1; display: grid; }
+/* Linha de aviso: a linha inteira é o rótulo do interruptor, então tocar no texto também liga e desliga */
+.item.regra { display: flex; font-size: inherit; color: inherit; cursor: pointer; }
+.nota { margin-top: 10px; }
 .grade { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .grade .cartao { margin: 0; display: grid; gap: 3px; }
 .num { width: 28px; height: 28px; border-radius: 8px; background: var(--verde-claro); color: var(--verde); display: grid; place-items: center; font-weight: 700; }
@@ -56,10 +59,6 @@ input[type=checkbox] { appearance: none; width: 44px; height: 26px; border-radiu
 input[type=checkbox]::after { content: ''; position: absolute; width: 20px; height: 20px; top: 3px; left: 3px; border-radius: 50%; background: #fff; transition: .15s; }
 input[type=checkbox]:checked { background: var(--verde); }
 input[type=checkbox]:checked::after { left: 21px; }
-table { width: 100%; border-collapse: collapse; }
-th { font-weight: 400; color: var(--cinza); font-size: 14px; text-align: left; }
-th, td { padding: 9px 2px; border-bottom: 1px solid var(--linha); }
-td:not(:first-child), th:not(:first-child) { text-align: center; }
 form { display: grid; gap: 8px; }
 form input { width: 100%; min-width: 0; font: inherit; padding: 10px; border: 1px solid var(--borda); border-radius: 10px; }
 .principal { background: var(--verde); color: #fff; border-radius: 12px; padding: 11px; font-weight: 700; }
