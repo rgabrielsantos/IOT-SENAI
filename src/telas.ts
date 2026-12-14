@@ -223,10 +223,10 @@ function divisorias(e: Estado, editando: number | null): string {
 }
 
 const EVENTOS: [EventoAviso, string, string][] = [
-  ['lembrete', 'Hora da dose', 'Quando o alarme da caixa começa'],
-  ['tomada', 'Dose tomada', 'Confirma que o remédio foi retirado'],
-  ['perdida', 'Dose perdida', 'Não retirada em até 30 minutos'],
-  ['offline', 'Dispositivo offline', 'Sem conexão com o Wi-Fi'],
+  ['lembrete', 'Hora da dose', 'Quando o alarme da caixa começa a tocar'],
+  ['tomada', 'Dose tomada', 'Quando a tampa é aberta e o remédio sai'],
+  ['perdida', 'Dose perdida', `Quando passam ${TOLERANCIA_MIN} minutos sem abrir a tampa`],
+  ['offline', 'Caixa sem conexão', 'Quando a caixa fica sem internet'],
 ];
 
 function whatsapp(e: Estado, demo: boolean): string {
@@ -275,20 +275,50 @@ export function telaLogin(erro: string | null): string {
   </section>`;
 }
 
+/**
+ * "(71) ••••-0001": DDD e os 4 últimos dígitos bastam para reconhecer de quem é o número, sem deixar
+ * o telefone inteiro à vista de quem olha a tela por cima do ombro. O número completo continua na central.
+ */
+export function mascararTelefone(t: string): string {
+  let n = t.replace(/\D/g, '');
+  if (n.length >= 12 && n.startsWith('55')) n = n.slice(2); // +55 do Brasil
+  if (n.length < 8) return t; // curto demais para esconder sem confundir
+  const fim = n.slice(-4);
+  return n.length >= 10 ? `(${n.slice(0, 2)}) ••••-${fim}` : `••••-${fim}`;
+}
+
+/** Um interruptor de aviso: o que é, quando acontece e se está ligado para este grupo. */
+function regra(e: Estado, id: EventoAviso, nome: string, desc: string, quem: 'proprietario' | 'parentes', grupo: string): string {
+  return `<label class="item regra"><span class="meio"><b>${nome}</b><small>${desc}</small></span>
+    <input type="checkbox" aria-label="${nome}: avisar ${esc(grupo)}" data-regra="${id}:${quem}" ${e.regras[id][quem] ? 'checked' : ''}></label>`;
+}
+
+/**
+ * Avisos em português de família: "quem toma os remédios" e "acompanhantes" (um nome só, em todo
+ * lugar), e o que cada um recebe em duas listas, no lugar da tabela "Proprietário | Parentes".
+ * As regras continuam por grupo, como a central guarda: nada muda no contrato.
+ */
 function avisos(e: Estado, adicionando: boolean, demo: boolean): string {
-  return `<h1>Avisos</h1>${whatsapp(e, demo)}<h2>Acompanhantes</h2><div class="cartao">${e.pessoas.map((p) =>
-      `<div class="item"><span class="avatar">${esc(p.nome[0] ?? '')}</span><span class="meio"><b>${esc(p.nome)}</b><small>${esc(p.papel)} · ${esc(p.telefone)}</small>
+  const dono = e.pessoas.find((p) => p.proprietario);
+  const nomeDono = dono?.nome ?? 'Quem toma os remédios';
+  const pessoas = e.pessoas.map((p) =>
+    `<div class="item"><span class="avatar">${esc(p.nome[0] ?? '')}</span><span class="meio"><b>${esc(p.nome)}</b>
+       <small>${p.proprietario ? 'Quem toma os remédios' : `Acompanhante · ${esc(p.papel)}`}</small>
+       <small class="telefone" aria-label="WhatsApp terminado em ${esc(p.telefone.replace(/\D/g, '').slice(-4))}">${esc(mascararTelefone(p.telefone))}</small>
        ${p.proprietario ? '' : `<label class="marcar"><input type="checkbox" data-privado="${esc(p.id)}" ${p.privado ? 'checked' : ''}>Esconder o nome do remédio</label>`}</span>
-       <input type="checkbox" aria-label="Avisar ${esc(p.nome)}" data-pessoa="${esc(p.id)}" ${p.ativo ? 'checked' : ''}></div>`).join('')}</div>
+       <input type="checkbox" aria-label="Avisar ${esc(p.nome)}" data-pessoa="${esc(p.id)}" ${p.ativo ? 'checked' : ''}></div>`).join('');
+  return `<h1>Avisos</h1>${whatsapp(e, demo)}
+    <h2>Quem recebe</h2><div class="cartao">${pessoas}</div>
     <div class="cartao">${adicionando
-      ? `<form id="novo"><input name="nome" placeholder="Nome" required><input name="papel" placeholder="Parentesco" required><input name="telefone" type="tel" placeholder="WhatsApp com DDD, ex.: (71) 99999-0000" required>
+      ? `<form id="novo"><input name="nome" placeholder="Nome" required><input name="papel" placeholder="Parentesco, ex.: Filha" required><input name="telefone" type="tel" placeholder="WhatsApp com DDD, ex.: (71) 99999-0000" required>
          <label class="marcar"><input type="checkbox" name="privado">Esconder o nome do remédio nas mensagens</label><button class="principal">Salvar</button></form>`
-      : '<button data-adicionar style="width:100%"><b>+ Adicionar acompanhantes</b></button>'}</div>
-    <h2>Quando avisar</h2><div class="cartao"><table><tr><th>Evento</th><th>Proprietário</th><th>Parentes</th></tr>
-    ${EVENTOS.map(([id, nome, desc]) => `<tr><td><b>${nome}</b><br><small>${desc}</small></td>${(['proprietario', 'parentes'] as const).map((q) =>
-      id === 'lembrete' && q === 'parentes' ? '<td><small>—</small></td>'
-        : `<td><input type="checkbox" aria-label="${nome}: ${q}" data-regra="${id}:${q}" ${e.regras[id][q] ? 'checked' : ''}></td>`).join('')}</tr>`).join('')}
-    </table><p><small>"Esconder o nome do remédio": o acompanhante recebe "a dose das 08:00" no lugar do nome. O nome do remédio é dado de saúde.</small></p></div>`;
+      : '<button data-adicionar style="width:100%"><b>+ Adicionar acompanhante</b></button>'}</div>
+    <h2>O que ${esc(nomeDono)} recebe</h2><div class="cartao">
+      ${EVENTOS.map(([id, nome, desc]) => regra(e, id, nome, desc, 'proprietario', nomeDono)).join('')}</div>
+    <h2>O que os acompanhantes recebem</h2><div class="cartao">
+      ${EVENTOS.filter(([id]) => id !== 'lembrete').map(([id, nome, desc]) => regra(e, id, nome, desc, 'parentes', 'os acompanhantes')).join('')}
+      <p class="nota"><small>O alarme da hora da dose vai só para ${esc(nomeDono)}. Com "Esconder o nome do remédio", o acompanhante recebe
+        "a dose das 08:00" no lugar do nome: o nome do remédio é dado de saúde.</small></p></div>`;
 }
 
 const ICONES: Record<Registro['tipo'], [string, string]> = {
