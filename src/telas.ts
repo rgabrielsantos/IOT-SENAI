@@ -36,21 +36,30 @@ const dataLonga = (dia: string) => {
 };
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
-/** Indicadores do dia escolhido: o primeiro é sempre quantos remédios há para tomar. */
-function indicadores(d: DiaAgenda): [string, string][] {
+/**
+ * O dia escolhido em uma frase, no lugar dos três blocos de números: "3 de 4 tomadas · falta 1".
+ * Vazio quando o dia não tem doses (a lista logo abaixo já diz isso).
+ */
+export function resumoDoDia(d: DiaAgenda): string {
+  const n = d.doses.length;
+  if (!n) return '';
   const conta = (s: Situacao) => d.doses.filter((x) => x.situacao === s).length;
-  const total: [string, string] = [String(d.doses.length), d.doses.length === 1 ? 'remédio' : 'remédios'];
-  if (!d.passado && !d.hoje) return [total, [String(d.doses.length), d.doses.length === 1 ? 'comprimido' : 'comprimidos'], [d.doses[0]?.horario ?? '—', 'primeiro horário']];
-  if (d.hoje) return [total, [String(conta('tomada')), 'tomados'], [String(conta('pendente') + conta('alertando')), 'faltam']];
-  return [total, [String(conta('tomada')), 'tomados'], [String(conta('perdida')), 'perdidos']];
+  if (!d.passado && !d.hoje) return `${plural(n, 'remédio', 'remédios')}, o primeiro às ${d.doses[0]!.horario}`;
+  const tomadas = conta('tomada');
+  if (tomadas === n) return n === 1 ? 'Dose tomada ✓' : `Todas as ${n} doses tomadas ✓`;
+  const faltam = conta('pendente') + conta('alertando');
+  const perdidas = conta('perdida');
+  return [
+    `${tomadas} de ${n} ${n === 1 ? 'tomada' : 'tomadas'}`,
+    faltam ? `${faltam === 1 ? 'falta' : 'faltam'} ${faltam}` : '',
+    perdidas ? plural(perdidas, 'perdida', 'perdidas') : '',
+  ].filter(Boolean).join(' · ');
 }
 
 /** Painel da semana: 3 dias antes, hoje e 3 dias depois. Tocar num dia mostra as doses dele. */
 function semana(e: Estado, selecionado: string | null): string {
   const dias = agendaDe(e);
   const atual = dias.find((d) => d.dia === selecionado) ?? dias.find((d) => d.hoje)!;
-  const hoje = dias.find((d) => d.hoje)!;
-  const tomadasHoje = hoje.doses.filter((x) => x.situacao === 'tomada').length;
 
   const faixa = dias.map((d) => {
     const data = new Date(`${d.dia}T12:00:00`);
@@ -68,25 +77,22 @@ function semana(e: Estado, selecionado: string | null): string {
       <small class="conta">${contagem}</small></button>`;
   }).join('');
 
-  const kpis = indicadores(atual).map(([valor, nome], i) =>
-    `<div class="kpi${i === 0 ? ' principal-kpi' : ''}"><b>${esc(valor)}</b><small>${nome}</small></div>`).join('');
-
   const lista = atual.doses.length
     ? atual.doses.map((x) => {
         const [texto, cor] = SITUACOES[x.situacao];
         return `<li class="dose"><span class="hora-pill">${esc(x.horario)}</span>
-          <span class="meio"><b>${esc(x.remedio)}</b><small>${esc(x.dosagem)} · Divisória ${x.divisoria} · 1 comprimido</small></span>
+          <span class="meio"><b>${esc(x.remedio)}</b><small>${esc(x.dosagem)} · Divisória ${x.divisoria}</small></span>
           <span class="selo ${cor}">${texto}</span></li>`;
       }).join('')
     : `<li class="vazio">${atual.passado ? 'Nenhum registro neste dia.' : e.divisorias.length ? 'Nenhum remédio neste dia.' : 'Nenhum remédio cadastrado.'}</li>`;
 
   return `<div class="cartao painel">
-    <div class="topo"><b>Sua semana</b><small>Hoje: ${tomadasHoje} de ${hoje.doses.length} doses</small></div>
+    <b>Sua semana</b>
     <div class="semana" role="group" aria-label="Dias da semana">${faixa}</div>
     <p class="legenda" aria-hidden="true">${LEGENDA.map(([s, nome]) => `<span><i class="${s}">${MARCAS[s]}</i>${nome}</span>`).join('')}</p>
     <div class="detalhe-dia" aria-live="polite">
       <h2>${dataLonga(atual.dia)}${atual.hoje ? ' · hoje' : ''}</h2>
-      <div class="kpis">${kpis}</div>
+      ${resumoDoDia(atual) ? `<p class="resumo">${resumoDoDia(atual)}</p>` : ''}
       <ul class="doses">${lista}</ul>
     </div></div>`;
 }

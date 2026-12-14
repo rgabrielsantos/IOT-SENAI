@@ -96,15 +96,10 @@ label input { color: var(--tinta); }
 .pontos i.prevista { border: 2px solid #64748b; }
 .legenda { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin: 2px 0 4px; font-size: 14px; color: var(--cinza); }
 .legenda span { display: inline-flex; align-items: center; gap: 5px; }
-.detalhe-dia h2 { font-size: 17px; margin: 14px 0 10px; }
+.detalhe-dia h2 { font-size: 17px; margin: 16px 0 8px; }
 .dia-historico { font-size: 16px; color: var(--cinza); margin: 18px 4px 8px; }
 h1 + .dia-historico { margin-top: 0; }
-.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.kpi { display: grid; gap: 2px; padding: 12px; border-radius: 16px; background: #f5f7fb; }
-.kpi b { font-size: 24px; line-height: 1.1; }
-.kpi small { font-size: 14px; }
-.kpi.principal-kpi { background: #e9f6f2; }
-.kpi.principal-kpi b { color: var(--verde); font-size: 30px; }
+.resumo { font-weight: 700; color: var(--verde-escuro); margin: -4px 0 2px; }
 .doses { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
 .dose { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 16px; background: #fafbfb; }
 .dose .meio { flex: 1; display: grid; min-width: 0; }
