@@ -21,9 +21,16 @@ button:disabled { opacity: .6; cursor: default; }
 .selo { padding: 3px 12px; border-radius: 99px; font-size: 14px; font-weight: 700; white-space: nowrap; }
 .ok { background: #dcfce7; color: #15803d; } .info { background: #dbeafe; color: #1d4ed8; }
 .alerta { background: #fef3c7; color: #b45309; } .erro { background: #fee2e2; color: #b91c1c; }
-.direita { text-align: right; margin-bottom: 10px; }
-.tres { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.tres div { background: var(--fundo); border-radius: 12px; padding: 10px; display: grid; }
+/* Estado da caixa: uma linha quando está tudo certo; cartão colorido com a dica quando não está */
+.caixa { display: flex; gap: 10px; align-items: center; margin: 4px 0 14px; padding: 10px 14px; border-radius: 16px; }
+.caixa.ok { background: none; padding: 0 2px; color: var(--cinza); }
+.caixa span { display: grid; gap: 2px; }
+.caixa small { color: inherit; }
+.caixa i { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: normal 800 13px/1 system-ui, sans-serif; color: #fff; }
+.caixa.ok i { background: #15803d; }
+.caixa.ok b { color: #15803d; }
+.caixa.alerta i { background: #b45309; }
+.caixa.erro i { background: #b91c1c; }
 .proxima { background: var(--verde); color: #fff; }
 .proxima small { color: #e6f4f1; }
 .proxima .linha { display: flex; gap: 12px; align-items: center; margin: 8px 0 12px; }

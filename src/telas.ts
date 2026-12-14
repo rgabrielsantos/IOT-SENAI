@@ -2,7 +2,7 @@ import { agendaDe, agruparPorDia, type DiaAgenda, type Situacao } from './agenda
 import { icones } from './icones';
 import { TOTAL_DIVISORIAS } from './contrato';
 import { bloqueioDeAlerta, descreverDias, ehAntecipada, ESTOQUE_BAIXO, horarioDaDose, TODOS_OS_DIAS, TOLERANCIA_MIN, tomaNoDia } from './regras';
-import type { Estado, EventoAviso, Registro, StatusDose } from './tipos';
+import type { Dispositivo, Estado, EventoAviso, Registro, StatusDose } from './tipos';
 
 export type Tela = 'inicio' | 'divisorias' | 'avisos' | 'historico';
 
@@ -91,6 +91,27 @@ function semana(e: Estado, selecionado: string | null): string {
     </div></div>`;
 }
 
+export type NivelCaixa = 'ok' | 'alerta' | 'erro';
+
+/**
+ * Estado da caixa em uma frase. Com tudo certo, só "Caixa conectada"; o detalhe (e o que fazer)
+ * aparece apenas quando há algo errado. Sem conexão vem primeiro: aí tampa e Wi-Fi são desconhecidos.
+ */
+export function estadoDaCaixa(d: Dispositivo): [NivelCaixa, string, string | null] {
+  if (!d.online) return ['erro', 'Caixa sem conexão', 'Confira se ela está na tomada e se o Wi-Fi da casa está funcionando.'];
+  if (d.tampaAberta) return ['alerta', 'Tampa aberta', 'Feche a tampa depois de pegar o remédio.'];
+  if (d.rssi <= -75) return ['alerta', 'Wi-Fi fraco', 'Se a caixa cair com frequência, aproxime-a do roteador.'];
+  return ['ok', 'Caixa conectada', null];
+}
+
+const SINAL_CAIXA: Record<NivelCaixa, string> = { ok: '✓', alerta: '!', erro: '✕' };
+
+function caixa(d: Dispositivo): string {
+  const [nivel, texto, dica] = estadoDaCaixa(d);
+  return `<div class="caixa ${nivel}" role="status"><i aria-hidden="true">${SINAL_CAIXA[nivel]}</i>
+    <span><b>${texto}</b>${dica ? `<small>${dica}</small>` : ''}</span></div>`;
+}
+
 function inicio(e: Estado, agora: number, confirmando: number | null, diaSelecionado: string | null, usuario: string | null): string {
   const dono = e.pessoas.find((p) => p.proprietario)!;
   const d = e.dispositivo;
@@ -116,12 +137,7 @@ function inicio(e: Estado, agora: number, confirmando: number | null, diaSelecio
   }
 
   return `<div class="topo"><div><small>${data.toUpperCase()}</small><h1>Olá, ${esc(dono.nome)}</h1></div>${botaoConta(usuario ?? dono.nome)}</div>
-    <div class="cartao"><div class="direita"><span class="selo ${d.online ? 'ok' : 'erro'}">● ${d.online ? 'Online' : 'Offline'}</span></div>
-      <div class="tres">
-        <div>${icones.bateria}<b>USB</b><small>Energia</small></div>
-        <div>${icones.wifi}<b>${!d.online ? '—' : d.rssi > -60 ? 'Forte' : d.rssi > -75 ? 'Médio' : 'Fraco'}</b><small>Wi-Fi</small></div>
-        <div>${icones.tampa}<b>${!d.online ? '—' : d.tampaAberta ? 'Aberta' : 'Fechada'}</b><small>Tampa</small></div>
-      </div></div>
+    ${caixa(d)}
     ${cartao}
     ${semana(e, diaSelecionado)}`;
 }
