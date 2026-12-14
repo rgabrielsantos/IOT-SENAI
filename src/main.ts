@@ -5,7 +5,7 @@ import type { Pedido } from './contrato';
 import { icones } from './icones';
 import * as r from './regras';
 import { comoLogin, guardarMotivo, lerSessao, limparSessao, pegarMotivo, salvarSessao, testarLogin, type Sessao } from './login';
-import { desenhar, painelConta, telaLogin, type Tela } from './telas';
+import { confirmacao, desenhar, painelConta, telaLogin, type Tela } from './telas';
 import { transporteSimulado, type Simulado } from './transporte';
 import type { Estado } from './tipos';
 
@@ -97,27 +97,38 @@ function atualizar() {
   if (!digitando) pintar();
 }
 
+// Mensagem rápida embaixo da tela. O #toast é só o visual; quem fala com o leitor de tela é o #anuncio,
+// uma região "aria-live" invisível que existe desde o início (região que aparece já com texto pode
+// não ser anunciada).
+const toast = document.querySelector<HTMLElement>('#toast')!;
+const anuncio = document.querySelector<HTMLElement>('#anuncio')!;
 let avisoTempo: ReturnType<typeof setTimeout> | undefined;
-function mostrarErro(texto: string) {
-  let caixa = document.querySelector<HTMLElement>('#toast');
-  if (!caixa) {
-    caixa = document.createElement('div');
-    caixa.id = 'toast';
-    caixa.setAttribute('role', 'alert');
-    document.body.append(caixa);
-  }
-  caixa.textContent = texto;
-  caixa.hidden = false;
+function avisar(texto: string, tipo: 'ok' | 'erro') {
+  toast.className = tipo;
+  toast.textContent = texto;
+  toast.hidden = false;
+  anuncio.setAttribute('aria-live', tipo === 'erro' ? 'assertive' : 'polite'); // erro interrompe; sucesso espera
+  anuncio.textContent = '';
+  setTimeout(() => { anuncio.textContent = texto; }, 50); // limpar antes faz repetir a mesma frase duas vezes
   clearTimeout(avisoTempo);
-  avisoTempo = setTimeout(() => { caixa.hidden = true; }, 5000);
+  avisoTempo = setTimeout(() => { toast.hidden = true; }, tipo === 'erro' ? 5000 : 2500);
+}
+const mostrarErro = (texto: string) => avisar(texto, 'erro');
+
+/** Pede à central e, se ela aceitar, confirma o efeito. Quem chama decide o que fazer com o erro. */
+async function pedirSemRedesenhar(p: Pedido): Promise<string | null> {
+  if (!conexao) return 'Sem conexão com a central.';
+  const antes = estado; // os nomes vêm do estado de antes do pedido
+  const erro = await conexao.pedir(p);
+  if (!erro && antes) avisar(confirmacao(p, antes), 'ok');
+  return erro;
 }
 
-/** Pede à central; se ela recusar, mostra o motivo e redesenha (desfaz o clique na tela). */
-async function pedir(p: Pedido): Promise<boolean> {
-  if (!conexao) return false;
-  const erro = await conexao.pedir(p);
+/** Para toques (interruptores, Tocar a caixa): recusado, mostra o motivo e redesenha, desfazendo o toque. */
+async function pedir(p: Pedido): Promise<string | null> {
+  const erro = await pedirSemRedesenhar(p);
   if (erro) { mostrarErro(erro); pintar(); }
-  return !erro;
+  return erro;
 }
 
 nav.addEventListener('click', (ev) => {
@@ -223,7 +234,7 @@ app.addEventListener('submit', (ev) => {
     const local = r.erroDeCadastro(estado, dados);
     if (local) { mostrar(local); return; }
     ocupado(true);
-    void conexao.pedir({ tipo: 'cadastrar', dados }).then((erro) => {
+    void pedirSemRedesenhar({ tipo: 'cadastrar', dados }).then((erro) => {
       ocupado(false);
       mostrar(erro); // mantém o que a pessoa digitou
       if (!erro) { editando = null; pintar(); }
@@ -233,7 +244,7 @@ app.addEventListener('submit', (ev) => {
 
   if (!campo('nome')) return;
   ocupado(true);
-  void conexao.pedir({
+  void pedirSemRedesenhar({
     tipo: 'adicionar_pessoa', nome: campo('nome'), papel: campo('papel'), telefone: campo('telefone'), privado: f.get('privado') === 'on',
   }).then((erro) => {
     ocupado(false);

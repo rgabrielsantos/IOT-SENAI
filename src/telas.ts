@@ -2,6 +2,7 @@ import { agendaDe, agruparPorDia, duracaoDoEstoque, somarDias, type DiaAgenda, t
 import { icones } from './icones';
 import { TOTAL_DIVISORIAS } from './contrato';
 import { bloqueioDeAlerta, descreverDias, ehAntecipada, ESTOQUE_BAIXO, horarioDaDose, TODOS_OS_DIAS, TOLERANCIA_MIN, tomaNoDia } from './regras';
+import type { Pedido } from './contrato';
 import type { Dispositivo, Estado, EventoAviso, Registro, StatusDose } from './tipos';
 
 export type Tela = 'inicio' | 'divisorias' | 'avisos' | 'historico';
@@ -285,6 +286,27 @@ export function mascararTelefone(t: string): string {
   if (n.length < 8) return t; // curto demais para esconder sem confundir
   const fim = n.slice(-4);
   return n.length >= 10 ? `(${n.slice(0, 2)}) ••••-${fim}` : `••••-${fim}`;
+}
+
+/**
+ * O que dizer quando a central aceita um pedido. Antes o app só falava quando dava erro, e a pessoa
+ * ficava sem saber se o toque tinha valido. A frase diz o efeito, não a ação: "Carlos não recebe mais
+ * avisos", e não "configuração salva". Recebe o estado de antes do pedido, para achar os nomes.
+ */
+export function confirmacao(p: Pedido, e: Estado): string {
+  const nome = (id: string) => e.pessoas.find((x) => x.id === id)?.nome ?? 'A pessoa';
+  switch (p.tipo) {
+    case 'lembrar': return 'Pronto: a caixa vai tocar agora';
+    case 'cadastrar': return `Divisória ${p.dados.numero} salva: ${p.dados.remedio}`;
+    case 'adicionar_pessoa': return `${p.nome} vai receber os avisos`;
+    case 'ativar_pessoa': return p.valor ? `${nome(p.pessoa)} volta a receber os avisos` : `${nome(p.pessoa)} não recebe mais avisos`;
+    case 'privacidade': return p.valor ? `${nome(p.pessoa)} vai receber sem o nome do remédio` : `${nome(p.pessoa)} vai receber com o nome do remédio`;
+    case 'regra': {
+      const evento = EVENTOS.find(([id]) => id === p.evento)?.[1] ?? 'Aviso';
+      const quem = p.quem === 'parentes' ? 'os acompanhantes' : e.pessoas.find((x) => x.proprietario)?.nome ?? 'quem toma os remédios';
+      return `"${evento}" ${p.valor ? 'ligado' : 'desligado'} para ${quem}`;
+    }
+  }
 }
 
 /** Um interruptor de aviso: o que é, quando acontece e se está ligado para este grupo. */
