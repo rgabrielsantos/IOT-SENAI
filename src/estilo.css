@@ -1,16 +1,17 @@
 :root { --verde:#0f766e; --verde-claro:#e6f4f1; --tinta:#0f172a; --cinza:#64748b; --fundo:#f1f5f6; --linha:#e2e8f0; }
 * { box-sizing: border-box; margin: 0; }
-body { font: 15px/1.35 Inter, system-ui, sans-serif; background: var(--fundo); color: var(--tinta); max-width: 420px; margin: 0 auto; padding-bottom: 90px; }
+/* Letra: base 16px e nada abaixo de 14px. Quem mais usa o app enxerga menos de perto. */
+body { font: 16px/1.4 Inter, system-ui, sans-serif; background: var(--fundo); color: var(--tinta); max-width: 420px; margin: 0 auto; padding-bottom: 90px; }
 main { padding: 24px 16px; }
 h1 { font-size: 28px; margin-bottom: 16px; }
-h2 { font-size: 17px; margin: 20px 0 10px; }
-small, .cinza { color: var(--cinza); font-size: 13px; }
+h2 { font-size: 18px; margin: 20px 0 10px; }
+small, .cinza { color: var(--cinza); font-size: 14px; }
 button { font: inherit; cursor: pointer; border: 0; background: none; color: inherit; }
 button:disabled { opacity: .6; cursor: default; }
 .cartao { background: #fff; border-radius: 20px; padding: 16px; margin-bottom: 14px; }
 .topo { display: flex; justify-content: space-between; align-items: center; }
 .avatar { width: 44px; height: 44px; flex: none; border-radius: 50%; background: var(--verde-claro); color: var(--verde); display: grid; place-items: center; font-weight: 700; }
-.selo { padding: 3px 12px; border-radius: 99px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.selo { padding: 3px 12px; border-radius: 99px; font-size: 14px; font-weight: 700; white-space: nowrap; }
 .ok { background: #dcfce7; color: #15803d; } .info { background: #dbeafe; color: #1d4ed8; }
 .alerta { background: #fef3c7; color: #b45309; } .erro { background: #fee2e2; color: #b91c1c; }
 .direita { text-align: right; margin-bottom: 10px; }
@@ -35,18 +36,18 @@ input[type=checkbox]::after { content: ''; position: absolute; width: 20px; heig
 input[type=checkbox]:checked { background: var(--verde); }
 input[type=checkbox]:checked::after { left: 21px; }
 table { width: 100%; border-collapse: collapse; }
-th { font-weight: 400; color: var(--cinza); font-size: 13px; text-align: left; }
+th { font-weight: 400; color: var(--cinza); font-size: 14px; text-align: left; }
 th, td { padding: 9px 2px; border-bottom: 1px solid var(--linha); }
 td:not(:first-child), th:not(:first-child) { text-align: center; }
 form { display: grid; gap: 8px; }
 form input { width: 100%; min-width: 0; font: inherit; padding: 10px; border: 1px solid var(--linha); border-radius: 10px; }
 .principal { background: var(--verde); color: #fff; border-radius: 12px; padding: 11px; font-weight: 700; }
 nav { position: fixed; bottom: 0; left: 50%; translate: -50% 0; width: 100%; max-width: 420px; display: grid; grid-template-columns: repeat(4, 1fr); background: #fff; border-top: 1px solid var(--linha); }
-nav button { display: grid; justify-items: center; gap: 2px; padding: 12px 0; font-size: 12px; color: var(--cinza); }
+nav button { display: grid; justify-items: center; gap: 2px; padding: 10px 0; font-size: 14px; color: var(--cinza); }
 nav button.ativo { color: var(--verde); font-weight: 700; }
-#demo:not([hidden]) { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 16px; background: #0f172a; color: #fff; font-size: 12px; }
+#demo:not([hidden]) { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 16px; background: #0f172a; color: #fff; font-size: 14px; }
 #demo button { border: 1px solid #475569; border-radius: 8px; padding: 4px 8px; }
-label { display: grid; gap: 4px; font-size: 13px; color: var(--cinza); }
+label { display: grid; gap: 4px; font-size: 14px; color: var(--cinza); }
 label input { color: var(--tinta); }
 .dois { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .aviso { display: flex; gap: 10px; align-items: center; background: var(--verde-claro); border-radius: 12px; padding: 10px; }
@@ -54,12 +55,12 @@ label input { color: var(--tinta); }
 .grade .principal { padding: 8px; margin-top: 6px; }
 .editar { color: var(--verde); font-weight: 700; text-align: left; padding: 4px 0; }
 #erro-cadastro, #erro-login { white-space: normal; border-radius: 10px; padding: 8px 10px; }
-.marcar { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--cinza); margin-top: 4px; cursor: pointer; }
+.marcar { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--cinza); margin-top: 4px; cursor: pointer; }
 .marcar input[type=checkbox] { width: 34px; height: 20px; }
 .marcar input[type=checkbox]::after { width: 14px; height: 14px; }
 .marcar input[type=checkbox]:checked::after { left: 17px; }
-#faixa:not([hidden]) { padding: 10px 16px; background: #fef3c7; color: #b45309; font-size: 13px; font-weight: 700; }
-#toast:not([hidden]) { position: fixed; left: 50%; bottom: 84px; translate: -50% 0; width: calc(100% - 32px); max-width: 388px; background: #0f172a; color: #fff; border-radius: 12px; padding: 12px 14px; font-size: 14px; z-index: 10; }
+#faixa:not([hidden]) { padding: 10px 16px; background: #fef3c7; color: #b45309; font-size: 15px; font-weight: 700; }
+#toast:not([hidden]) { position: fixed; left: 50%; bottom: 84px; translate: -50% 0; width: calc(100% - 32px); max-width: 388px; background: #0f172a; color: #fff; border-radius: 12px; padding: 12px 14px; font-size: 15px; z-index: 10; }
 
 /* Painel "Sua semana": visual suave, tons pastel e sombras leves */
 .painel { box-shadow: 0 8px 28px rgba(15, 23, 42, .06); }
@@ -67,9 +68,9 @@ label input { color: var(--tinta); }
 .dia { display: grid; justify-items: center; gap: 3px; padding: 9px 0 8px; border-radius: 16px; background: #f6f8f8; transition: background .2s, box-shadow .2s, translate .2s; }
 .dia:hover { background: #eef5f3; }
 .dia:focus-visible { outline: 2px solid var(--verde); outline-offset: 2px; }
-.dia small { font-size: 11px; text-transform: capitalize; }
-.dia b { font-size: 18px; line-height: 1; }
-.dia .conta { font-size: 11px; font-weight: 700; color: var(--tinta); opacity: .7; }
+.dia small { font-size: 14px; text-transform: capitalize; }
+.dia b { font-size: 20px; line-height: 1; }
+.dia .conta { font-size: 14px; font-weight: 700; color: var(--tinta); opacity: .7; }
 .dia.passado b { color: var(--cinza); }
 .dia.hoje { box-shadow: inset 0 0 0 1.5px #a7d8cf; }
 .dia.hoje small:first-child { color: var(--verde); font-weight: 700; text-transform: none; }
@@ -80,32 +81,32 @@ label input { color: var(--tinta); }
 .pontos i.perdida { background: #f2a3a3; }
 .pontos i.alertando { background: #f5c66a; }
 .pontos i.pendente { background: #b6cdf2; }
-.detalhe-dia h2 { font-size: 15px; margin: 14px 0 10px; }
-.dia-historico { font-size: 15px; color: var(--cinza); margin: 18px 4px 8px; }
+.detalhe-dia h2 { font-size: 17px; margin: 14px 0 10px; }
+.dia-historico { font-size: 16px; color: var(--cinza); margin: 18px 4px 8px; }
 h1 + .dia-historico { margin-top: 0; }
 .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .kpi { display: grid; gap: 2px; padding: 12px; border-radius: 16px; background: #f5f7fb; }
 .kpi b { font-size: 24px; line-height: 1.1; }
-.kpi small { font-size: 12px; }
+.kpi small { font-size: 14px; }
 .kpi.principal-kpi { background: #e9f6f2; }
 .kpi.principal-kpi b { color: var(--verde); font-size: 30px; }
 .doses { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
 .dose { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 16px; background: #fafbfb; }
 .dose .meio { flex: 1; display: grid; min-width: 0; }
 .hora-pill { flex: none; padding: 7px 9px; border-radius: 12px; background: #fff; color: var(--verde); font-weight: 800; box-shadow: 0 1px 4px rgba(15, 23, 42, .08); }
-.doses .vazio { padding: 14px; border-radius: 16px; background: #fafbfb; color: var(--cinza); font-size: 13px; text-align: center; }
+.doses .vazio { padding: 14px; border-radius: 16px; background: #fafbfb; color: var(--cinza); font-size: 14px; text-align: center; }
 .neutro { background: #eef1f4; color: #475569; }
 @media (prefers-reduced-motion: reduce) { .dia { transition: none; } .dia.sel { translate: none; } }
 
 /* Dias da semana no cadastro */
 .dias-semana { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
-.dias-semana legend { font-size: 13px; color: var(--cinza); margin-bottom: 4px; }
+.dias-semana legend { font-size: 14px; color: var(--cinza); margin-bottom: 4px; }
 .dias-semana label { display: block; cursor: pointer; }
 .dias-semana input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .dias-semana span { display: grid; place-items: center; height: 38px; border-radius: 12px; background: #f1f4f6; color: var(--cinza); font-weight: 700; transition: background .15s; }
 .dias-semana input:checked + span { background: #d3eee7; color: var(--verde); }
 .dias-semana input:focus-visible + span { outline: 2px solid var(--verde); outline-offset: 2px; }
-.dias-txt { font-size: 12px; }
+.dias-txt { font-size: 14px; }
 /* Tela de login: mesmo visual do app (verde, cartões arredondados) */
 nav[hidden] { display: none; }
 .login { min-height: calc(100dvh - 140px); display: grid; align-content: center; gap: 18px; }
@@ -118,7 +119,7 @@ nav[hidden] { display: none; }
 .login form input:focus-visible { outline: 2px solid var(--verde); outline-offset: 1px; }
 .campo-senha { position: relative; display: block; }
 .campo-senha input { padding-right: 84px !important; }
-.campo-senha button { position: absolute; right: 6px; top: 50%; translate: 0 -50%; padding: 6px 10px; color: var(--verde); font-weight: 700; font-size: 13px; }
+.campo-senha button { position: absolute; right: 6px; top: 50%; translate: 0 -50%; padding: 6px 10px; color: var(--verde); font-weight: 700; font-size: 14px; }
 .login .principal { padding: 13px; margin-top: 4px; }
 .centro { text-align: center; }
 .botao-sair { border: 1px solid var(--linha); border-radius: 12px; padding: 8px 18px; font-weight: 700; color: #b91c1c; }
