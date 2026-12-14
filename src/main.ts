@@ -5,7 +5,7 @@ import type { Pedido } from './contrato';
 import { icones } from './icones';
 import * as r from './regras';
 import { comoLogin, guardarMotivo, lerSessao, limparSessao, pegarMotivo, salvarSessao, testarLogin, type Sessao } from './login';
-import { confirmacao, desenhar, painelConta, telaLogin, type Tela } from './telas';
+import { confirmacao, desenhar, paginasPorAltura, painelConta, telaLogin, type Tela } from './telas';
 import { transporteSimulado, type Simulado } from './transporte';
 import type { Estado } from './tipos';
 
@@ -60,6 +60,9 @@ let confirmando: number | null = null;
 let adicionando = false;
 let editando: number | null = null;
 let diaSelecionado: string | null = null; // painel da semana; null = hoje
+let paginaHistorico = 0; // 0 = registros mais novos
+let quebras: number[] | null = null; // páginas do Histórico para esta tela; null = medir de novo
+let medidoCom = ''; // de que histórico e de que tela as quebras vieram
 
 const app = document.querySelector<HTMLElement>('#app')!;
 const nav = document.querySelector<HTMLElement>('#nav')!;
@@ -81,9 +84,8 @@ function pintar() {
   faixa.textContent = estado
     ? 'Central desligada: os dados abaixo podem estar desatualizados.'
     : 'Conectando à central...';
-  app.innerHTML = estado
-    ? desenhar(tela, estado, agora(), { confirmando, adicionando, editando, demo: !url, diaSelecionado, usuario: sessao?.usuario ?? null })
-    : '<div class="cartao cinza">Aguardando os dados da central...</div>';
+  app.innerHTML = htmlDaTela();
+  caberHistorico();
   nav.innerHTML = ([['inicio', 'Início'], ['divisorias', 'Divisórias'], ['avisos', 'Avisos'], ['historico', 'Histórico']] as const)
     .map(([id, nome]) => `<button data-tela="${id}" class="${tela === id ? 'ativo' : ''}">${icones[id]}${nome}</button>`).join('');
   const horaDemo = demo.querySelector('span');
@@ -131,6 +133,45 @@ async function pedir(p: Pedido): Promise<string | null> {
   return erro;
 }
 
+function htmlDaTela(): string {
+  return estado
+    ? desenhar(tela, estado, agora(), {
+        confirmando, adicionando, editando, demo: !url, diaSelecionado, usuario: sessao?.usuario ?? null, pagina: paginaHistorico, quebras,
+      })
+    : '<div class="cartao cinza">Aguardando os dados da central...</div>';
+}
+
+/**
+ * Histórico sem rolar a tela. Desenha todos os registros uma vez, mede a altura de cada um e do que
+ * sobra da página (título, rodapé, menu), e divide em páginas que cabem na janela deste aparelho.
+ * Mede de novo só quando muda o histórico ou o tamanho da janela (girar o celular, por exemplo).
+ */
+function caberHistorico() {
+  if (tela !== 'historico' || !estado?.historico.length) return;
+  const chave = `${estado.historico.length}:${estado.historico[0]?.em}:${window.innerWidth}x${window.innerHeight}`;
+  if (quebras && chave === medidoCom) return;
+  const primeiro = quebras?.[paginaHistorico] ?? 0; // mantém na tela o registro que estava no topo
+  quebras = null;
+  app.innerHTML = htmlDaTela(); // tudo numa página só, para medir
+  const itens = [...app.querySelectorAll<HTMLElement>('.historico .item')];
+  const titulos = [...app.querySelectorAll<HTMLElement>('.historico .dia-historico')];
+  // Título no meio da página tem 14px de margem em cima (o primeiro não tem; ver .dia-historico no CSS).
+  const alturaTitulo = Math.max(...titulos.map((t) => t.offsetHeight)) + 14;
+  const alturas = itens.map((x) => x.offsetHeight);
+  const conteudo = alturas.reduce((a, b) => a + b, 0) + titulos.reduce((a, t) => a + t.offsetHeight + parseFloat(getComputedStyle(t).marginTop || '0'), 0);
+  const fixo = document.documentElement.scrollHeight - conteudo; // o que não é registro nem título
+  const disponivel = Math.max(window.innerHeight - fixo - 4, 1); // 4px de folga para bordas e arredondamento
+  quebras = paginasPorAltura(alturas, estado.historico.map((x) => r.diaDe(x.em)), alturaTitulo, disponivel);
+  medidoCom = chave;
+  paginaHistorico = Math.max(0, quebras.filter((ini) => ini <= primeiro).length - 1);
+  app.innerHTML = htmlDaTela();
+}
+let medida: ReturnType<typeof setTimeout> | undefined;
+window.addEventListener('resize', () => { // girar o celular, teclado, janela do PC
+  clearTimeout(medida);
+  medida = setTimeout(() => { if (tela === 'historico') pintar(); }, 150);
+});
+
 nav.addEventListener('click', (ev) => {
   const alvo = (ev.target as HTMLElement).closest<HTMLElement>('[data-tela]');
   if (!alvo) return;
@@ -138,11 +179,24 @@ nav.addEventListener('click', (ev) => {
   confirmando = null;
   adicionando = false;
   editando = null;
+  paginaHistorico = 0; // abrir o Histórico começa pelo mais novo
+  window.scrollTo(0, 0);
   pintar();
 });
 
 app.addEventListener('click', (ev) => {
   const alvo = ev.target as HTMLElement;
+  const pagina = alvo.closest<HTMLButtonElement>('[data-pagina]');
+  if (pagina) {
+    const paraTras = Number(pagina.dataset.pagina) < paginaHistorico;
+    paginaHistorico = Number(pagina.dataset.pagina);
+    pintar();
+    // O foco fica no mesmo botão; se ele ficou desligado (primeira/última página), vai para o outro.
+    const botoes = app.querySelectorAll<HTMLButtonElement>('[data-pagina]');
+    const mesmo = botoes[paraTras ? 0 : 1];
+    (mesmo && !mesmo.disabled ? mesmo : botoes[paraTras ? 1 : 0])?.focus();
+    return;
+  }
   const ver = alvo.closest<HTMLButtonElement>('[data-ver-senha]');
   if (ver) {
     const campo = ver.parentElement!.querySelector('input')!;

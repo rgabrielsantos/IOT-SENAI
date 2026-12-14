@@ -4,8 +4,8 @@
 :root { --verde:#0f766e; --verde-escuro:#115e59; --verde-claro:#e6f4f1; --tinta:#0f172a; --cinza:#475569; --fundo:#f1f5f6; --linha:#e2e8f0; --borda:#7c8aa0; }
 * { box-sizing: border-box; margin: 0; }
 /* Letra: base 16px e nada abaixo de 14px. Quem mais usa o app enxerga menos de perto. */
-body { font: 16px/1.4 Inter, system-ui, sans-serif; background: var(--fundo); color: var(--tinta); max-width: 420px; margin: 0 auto; padding-bottom: 90px; }
-main { padding: 24px 16px; }
+body { font: 16px/1.4 Inter, system-ui, sans-serif; background: var(--fundo); color: var(--tinta); max-width: 420px; margin: 0 auto; padding-bottom: 72px; } /* 72px: altura do menu fixo de baixo */
+main { padding: 24px 16px 16px; }
 h1 { font-size: 28px; margin-bottom: 16px; }
 h2 { font-size: 18px; margin: 20px 0 10px; }
 small, .cinza { color: var(--cinza); font-size: 14px; }
@@ -111,8 +111,14 @@ label input { color: var(--tinta); }
 .legenda { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin: 2px 0 4px; font-size: 14px; color: var(--cinza); }
 .legenda span { display: inline-flex; align-items: center; gap: 5px; }
 .detalhe-dia h2 { font-size: 17px; margin: 16px 0 8px; }
-.dia-historico { font-size: 16px; color: var(--cinza); margin: 18px 4px 8px; }
-h1 + .dia-historico { margin-top: 0; }
+/* Histórico: um cartão com títulos de dia por dentro e as páginas embaixo */
+.historico .dia-historico { font-size: 15px; color: var(--cinza); margin: 14px 0 0; }
+.historico .dia-historico:first-child { margin-top: 0; }
+.historico .item:has(+ .dia-historico), .historico .item:has(+ .paginas) { border: 0; }
+.paginas { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--linha); }
+.paginas button { white-space: nowrap; padding: 10px 14px; border-radius: 12px; background: var(--verde-claro); color: var(--verde-escuro); font-weight: 700; min-height: 44px; }
+.paginas button:disabled { background: none; color: var(--cinza); opacity: 1; }
+.paginas span { color: var(--cinza); font-size: 14px; white-space: nowrap; }
 .resumo { font-weight: 700; color: var(--verde-escuro); margin: -4px 0 2px; }
 .doses { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
 .dose { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 16px; background: #fafbfb; }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { agruparPorDia, nomeDoDia } from '../src/agenda';
+import { paginasPorAltura } from '../src/telas';
 import type { Registro } from '../src/tipos';
 
 // 01/12/2026 é uma terça-feira; o fuso dos testes é America/Bahia.
@@ -40,5 +41,33 @@ describe('histórico agrupado por dia', () => {
 
   it('sem registros não cria grupo', () => {
     expect(agruparPorDia([], as('09:00'))).toEqual([]);
+  });
+});
+
+describe('páginas do histórico pela altura da tela', () => {
+  // Cada registro com 80px, título de dia com 30px, 300px de espaço por página.
+  const iguais = (n: number) => Array.from({ length: n }, () => 80);
+
+  it('enche cada página até onde cabe, com o título do dia', () => {
+    // 30 + 80*3 = 270 cabe; o 4º passaria de 300.
+    expect(paginasPorAltura(iguais(7), Array(7).fill('d1'), 30, 300)).toEqual([0, 3, 6]);
+  });
+
+  it('troca de dia no meio custa um título a mais', () => {
+    // 30+80+80 = 190; dia novo: +30+80 = 300 cabe; o próximo não.
+    expect(paginasPorAltura(iguais(4), ['d1', 'd1', 'd2', 'd2'], 30, 300)).toEqual([0, 3]);
+  });
+
+  it('registro de duas linhas ocupa mais e empurra o resto', () => {
+    // 30+80+120 = 230; o 3º (+80 = 310) já não cabe.
+    expect(paginasPorAltura([80, 120, 80, 80], Array(4).fill('d1'), 30, 300)).toEqual([0, 2]);
+  });
+
+  it('registro maior que a tela fica sozinho na página, sem laço infinito', () => {
+    expect(paginasPorAltura([500, 80], ['d1', 'd1'], 30, 300)).toEqual([0, 1]);
+  });
+
+  it('sem registros, uma página vazia', () => {
+    expect(paginasPorAltura([], [], 30, 300)).toEqual([0]);
   });
 });
