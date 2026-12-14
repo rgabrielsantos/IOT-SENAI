@@ -78,12 +78,16 @@ label input { color: var(--tinta); }
 .dia.hoje { box-shadow: inset 0 0 0 1.5px #a7d8cf; }
 .dia.hoje small:first-child { color: var(--verde); font-weight: 700; text-transform: none; }
 .dia.sel { background: linear-gradient(180deg, #e7f6f2, #d3eee7); box-shadow: 0 6px 16px rgba(15, 118, 110, .16); translate: 0 -2px; }
-.pontos { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; min-height: 6px; max-width: 34px; }
-.pontos i { width: 6px; height: 6px; border-radius: 50%; background: #d7dee5; }
-.pontos i.tomada { background: #5cc8a4; }
-.pontos i.perdida { background: #f2a3a3; }
-.pontos i.alertando { background: #f5c66a; }
-.pontos i.pendente { background: #b6cdf2; }
+/* Marcas das doses: forma + cor (✓ tomada, ✕ perdida, ! alarme, anel vazio = a tomar). Cores com 3:1 ou mais no fundo. */
+.pontos { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; min-height: 13px; max-width: 34px; }
+.pontos i, .legenda i { width: 13px; height: 13px; border-radius: 50%; display: grid; place-items: center; font: normal 800 9px/1 system-ui, sans-serif; color: #fff; }
+.pontos i.tomada, .legenda i.tomada { background: #15803d; }
+.pontos i.perdida, .legenda i.perdida { background: #b91c1c; }
+.pontos i.alertando, .legenda i.alertando { background: #b45309; }
+.pontos i.pendente, .legenda i.pendente { border: 2px solid #1d4ed8; }
+.pontos i.prevista { border: 2px solid #64748b; }
+.legenda { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin: 2px 0 4px; font-size: 14px; color: var(--cinza); }
+.legenda span { display: inline-flex; align-items: center; gap: 5px; }
 .detalhe-dia h2 { font-size: 17px; margin: 14px 0 10px; }
 .dia-historico { font-size: 16px; color: var(--cinza); margin: 18px 4px 8px; }
 h1 + .dia-historico { margin-top: 0; }
